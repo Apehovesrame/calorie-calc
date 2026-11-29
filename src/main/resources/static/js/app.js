@@ -32,6 +32,28 @@
             tab: 'recent',
             selected: null
         },
+        diarySettings: (() => {
+            const defaults = {
+                showSummary: true,
+                showWater: true,
+                showWeightQuick: true,
+                visibleMeals: ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']
+            };
+            try {
+                const raw = JSON.parse(localStorage.getItem('caloriecalc_diary_settings') || 'null');
+                if (!raw || typeof raw !== 'object') return defaults;
+                const meals = Array.isArray(raw.visibleMeals) && raw.visibleMeals.length > 0 ? raw.visibleMeals : defaults.visibleMeals;
+                return {
+                    showSummary: raw.showSummary !== false,
+                    showWater: raw.showWater !== false,
+                    showWeightQuick: raw.showWeightQuick !== false,
+                    visibleMeals: meals
+                };
+            } catch (_) {
+                return defaults;
+            }
+        })(),
+        diarySettingsPage: 'MAIN',
         firedNotifKeys: new Set()
     };
 
@@ -286,7 +308,10 @@
         setBar('sumCarbsBar', 'sumCarbsLabel', tot.c, u.carbsTargetG);
 
         $('entriesCountBadge').textContent = `${state.diary.length} позиций за день`;
-        $('mealCardsGrid').innerHTML = MEALS.map((meal) => {
+        $('diaryWeightQuickSub').textContent = `Сейчас: ${Number(u.weightKg || 0).toFixed(1)} кг • Цель: ${Number(u.targetWeightKg || 0).toFixed(1)} кг`;
+        const visibleSet = new Set(state.diarySettings.visibleMeals || []);
+        const filteredMeals = MEALS.filter((m) => visibleSet.has(m.type) || state.diary.some((e) => e.mealType === m.type));
+        $('mealCardsGrid').innerHTML = filteredMeals.map((meal) => {
             const entries = state.diary.filter((e) => e.mealType === meal.type);
             const mealKcal = Math.round(entries.reduce((s, e) => s + e.calories, 0));
             const mealTarget = Math.round((u.dailyCaloriesTarget * meal.pct) / 100);
@@ -321,6 +346,7 @@
                 </div>
             `;
         }).join('');
+        applyDiaryVisibility();
     }
 
     function currentWaterTotalMl() {
@@ -576,6 +602,187 @@
         showToast(`${title}: ${body}`);
     }
 
+    const GOAL_OPTIONS = [
+        { value: 'LOSE_WEIGHT', label: 'Похудеть', desc: 'Умеренный дефицит −15% для безопасного снижения веса' },
+        { value: 'MAINTAIN', label: 'Поддерживать форму', desc: 'Баланс калорий для сохранения текущего веса' },
+        { value: 'GAIN_MUSCLE', label: 'Набрать мышечную массу', desc: 'Профицит +15% с повышенным акцентом на белок' }
+    ];
+
+    const THEME_OPTIONS = [
+        { value: 'system', label: 'Системная' },
+        { value: 'light', label: 'Светлая' },
+        { value: 'dark', label: 'Тёмная' }
+    ];
+
+    function formatMealsCountLabel(n) {
+        if (n === 1) return '1 приём';
+        if (n >= 2 && n <= 4) return `${n} приёма`;
+        return `${n} приёмов`;
+    }
+
+    function saveDiarySettings() {
+        localStorage.setItem('caloriecalc_diary_settings', JSON.stringify(state.diarySettings));
+    }
+
+    function applyDiaryVisibility() {
+        const s = state.diarySettings;
+        $('diarySummaryCard').classList.toggle('hidden', !s.showSummary);
+        $('diaryWaterCard').classList.toggle('hidden', !s.showWater);
+        $('diaryTopGrid').classList.toggle('hidden', !s.showSummary && !s.showWater);
+        $('diaryTopGrid').style.gridTemplateColumns = (s.showSummary && s.showWater) ? '' : '1fr';
+        $('diaryWeightQuickCard').classList.toggle('hidden', !s.showWeightQuick);
+    }
+
+    function switchAppTab(tabName) {
+        document.querySelectorAll('#mainNav .nav-tab').forEach((t) => {
+            t.classList.toggle('active', t.getAttribute('data-tab') === tabName);
+        });
+        document.querySelectorAll('.tab-panel').forEach((p) => {
+            p.classList.toggle('hidden', p.id !== `tab-${tabName}`);
+        });
+    }
+
+    function renderDiarySettingsModal() {
+        const page = state.diarySettingsPage || 'MAIN';
+        const s = state.diarySettings;
+        const themeMode = localStorage.getItem('caloriecalc_theme_mode') || 'system';
+        const themeLabel = (THEME_OPTIONS.find((t) => t.value === themeMode) || THEME_OPTIONS[0]).label;
+        const goalCode = state.user?.goal || 'MAINTAIN';
+        const goalLabel = (GOAL_OPTIONS.find((g) => g.value === goalCode) || GOAL_OPTIONS[1]).label;
+        const mealsLabel = formatMealsCountLabel((s.visibleMeals || []).length);
+
+        const titles = {
+            MAIN: 'Настройки дневника',
+            DASHBOARD: 'Дашборд',
+            TRACKERS: 'Трекеры',
+            MEALS: 'Приёмы пищи',
+            GOAL: 'Изменить цель',
+            THEME: 'Тема оформления'
+        };
+        $('diarySettingsTitle').textContent = titles[page] || titles.MAIN;
+        $('diarySettingsBackBtn').classList.toggle('hidden', page === 'MAIN');
+
+        const icons = {
+            pie: `<svg class="settings-row__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>`,
+            checkCircle: `<svg class="settings-row__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+            meal: `<svg class="settings-row__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>`,
+            target: `<svg class="settings-row__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>`,
+            moon: `<svg class="settings-row__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`
+        };
+
+        const body = $('diarySettingsBody');
+        if (page === 'MAIN') {
+            body.innerHTML = `
+                <div class="settings-group-title">Главный экран</div>
+                <button type="button" class="settings-row-btn" data-settings-page="DASHBOARD">
+                    <span class="settings-row__left">${icons.pie}<span>Дашборд</span></span>
+                    <span class="settings-row__right">${s.showSummary ? '' : 'Скрыт'} <span>›</span></span>
+                </button>
+                <button type="button" class="settings-row-btn" data-settings-page="TRACKERS">
+                    <span class="settings-row__left">${icons.checkCircle}<span>Трекеры</span></span>
+                    <span class="settings-row__right"><span>›</span></span>
+                </button>
+
+                <div class="settings-group-title">Персонализация</div>
+                <button type="button" class="settings-row-btn" data-settings-page="MEALS">
+                    <span class="settings-row__left">${icons.meal}<span>Приёмы пищи</span></span>
+                    <span class="settings-row__right"><span>${escapeHtml(mealsLabel)}</span><span>›</span></span>
+                </button>
+                <button type="button" class="settings-row-btn" data-settings-page="GOAL">
+                    <span class="settings-row__left">${icons.target}<span>Изменить цель</span></span>
+                    <span class="settings-row__right"><span>${escapeHtml(goalLabel)}</span><span>›</span></span>
+                </button>
+
+                <div class="settings-group-title">Оформление</div>
+                <button type="button" class="settings-row-btn" data-settings-page="THEME">
+                    <span class="settings-row__left">${icons.moon}<span>Тема оформления</span></span>
+                    <span class="settings-row__right"><span>${escapeHtml(themeLabel)}</span><span>›</span></span>
+                </button>
+            `;
+            return;
+        }
+
+        if (page === 'DASHBOARD') {
+            body.innerHTML = `
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Сводка питания за дату</strong></div>
+                        <div class="small muted">Кольцо калорий и шкалы белков, жиров и углеводов</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showSummary" ${s.showSummary ? 'checked' : ''}>
+                </label>
+            `;
+            return;
+        }
+
+        if (page === 'TRACKERS') {
+            body.innerHTML = `
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Водный баланс</strong></div>
+                        <div class="small muted">Счётчик воды с кнопками − / + 250 мл</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showWater" ${s.showWater ? 'checked' : ''}>
+                </label>
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Трекер веса в дневнике</strong></div>
+                        <div class="small muted">Карточка текущего веса и перехода к замерам</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showWeightQuick" ${s.showWeightQuick ? 'checked' : ''}>
+                </label>
+            `;
+            return;
+        }
+
+        if (page === 'MEALS') {
+            const visible = new Set(s.visibleMeals || []);
+            body.innerHTML = `
+                <div class="small muted">Выберите приёмы пищи, отображаемые в дневнике:</div>
+                ${MEALS.map((m) => {
+                    const checked = visible.has(m.type);
+                    const disabled = checked && visible.size <= 1 ? 'disabled' : '';
+                    return `
+                        <label class="settings-toggle-row">
+                            <div>
+                                <div><strong>${m.title}</strong></div>
+                                <div class="small muted">Доля суточной нормы: ${m.pct}%</div>
+                            </div>
+                            <input type="checkbox" data-toggle-meal="${m.type}" ${checked ? 'checked' : ''} ${disabled}>
+                        </label>
+                    `;
+                }).join('')}
+            `;
+            return;
+        }
+
+        if (page === 'GOAL') {
+            body.innerHTML = `
+                <div class="small muted">При выборе цели норма КБЖУ автоматически пересчитается по формуле Миффлина — Сан Жеора.</div>
+                ${GOAL_OPTIONS.map((g) => `
+                    <button type="button" class="settings-row-btn ${goalCode === g.value ? 'is-selected' : ''}" data-select-goal="${g.value}">
+                        <div>
+                            <div><strong>${g.label}</strong></div>
+                            <div class="small muted">${g.desc}</div>
+                        </div>
+                        <span class="settings-row__right">${goalCode === g.value ? '✓' : ''}</span>
+                    </button>
+                `).join('')}
+                <button type="button" id="settingsOpenProfileBtn" class="btn btn--outline">Открыть параметры тела в Профиле</button>
+            `;
+            return;
+        }
+
+        if (page === 'THEME') {
+            body.innerHTML = THEME_OPTIONS.map((t) => `
+                <button type="button" class="settings-row-btn ${themeMode === t.value ? 'is-selected' : ''}" data-theme-mode="${t.value}">
+                    <span>${t.label}</span>
+                    <span class="settings-row__right">${themeMode === t.value ? '✓' : ''}</span>
+                </button>
+            `).join('');
+        }
+    }
+
     function applyThemeMode(mode) {
         const safeMode = (mode === 'light' || mode === 'dark' || mode === 'system') ? mode : 'system';
         localStorage.setItem('caloriecalc_theme_mode', safeMode);
@@ -584,9 +791,9 @@
         document.documentElement.setAttribute('data-theme', resolvedDark ? 'dark' : 'light');
         $('themeMoonIcon').classList.toggle('hidden', resolvedDark);
         $('themeSunIcon').classList.toggle('hidden', !resolvedDark);
-        document.querySelectorAll('#diaryThemeModeSwitch .segmented__btn').forEach((btn) => {
-            btn.classList.toggle('active', btn.getAttribute('data-theme-mode') === safeMode);
-        });
+        if (!$('diarySettingsModal').classList.contains('hidden')) {
+            renderDiarySettingsModal();
+        }
     }
 
     function renderCatalogSelectors() {
@@ -942,18 +1149,85 @@
             applyThemeMode(next);
         });
         $('diarySettingsBtn').addEventListener('click', () => {
-            applyThemeMode(localStorage.getItem('caloriecalc_theme_mode') || 'system');
+            state.diarySettingsPage = 'MAIN';
             $('diarySettingsModal').classList.remove('hidden');
+            renderDiarySettingsModal();
+        });
+        $('diarySettingsBackBtn').addEventListener('click', () => {
+            state.diarySettingsPage = 'MAIN';
+            renderDiarySettingsModal();
         });
         $('closeDiarySettingsBtn').addEventListener('click', () => $('diarySettingsModal').classList.add('hidden'));
         $('diarySettingsModal').addEventListener('click', (e) => {
             if (e.target === $('diarySettingsModal')) $('diarySettingsModal').classList.add('hidden');
         });
-        $('diaryThemeModeSwitch').addEventListener('click', (e) => {
-            const btn = e.target.closest('[data-theme-mode]');
-            if (!btn) return;
-            applyThemeMode(btn.getAttribute('data-theme-mode'));
+        $('diarySettingsBody').addEventListener('change', (e) => {
+            const toggleEl = e.target.closest('[data-toggle-setting]');
+            if (toggleEl) {
+                const key = toggleEl.getAttribute('data-toggle-setting');
+                state.diarySettings[key] = toggleEl.checked;
+                saveDiarySettings();
+                applyDiaryVisibility();
+                return;
+            }
+            const mealEl = e.target.closest('[data-toggle-meal]');
+            if (mealEl) {
+                const meal = mealEl.getAttribute('data-toggle-meal');
+                const next = new Set(state.diarySettings.visibleMeals || []);
+                if (mealEl.checked) next.add(meal);
+                else if (next.size > 1) next.delete(meal);
+                state.diarySettings.visibleMeals = [...next];
+                saveDiarySettings();
+                renderDiarySummaryAndMeals();
+                renderDiarySettingsModal();
+            }
         });
+        $('diarySettingsBody').addEventListener('click', async (e) => {
+            const navBtn = e.target.closest('[data-settings-page]');
+            if (navBtn) {
+                state.diarySettingsPage = navBtn.getAttribute('data-settings-page');
+                renderDiarySettingsModal();
+                return;
+            }
+            const themeBtn = e.target.closest('[data-theme-mode]');
+            if (themeBtn) {
+                applyThemeMode(themeBtn.getAttribute('data-theme-mode'));
+                return;
+            }
+            const goalBtn = e.target.closest('[data-select-goal]');
+            if (goalBtn && state.user) {
+                const newGoal = goalBtn.getAttribute('data-select-goal');
+                const u = state.user;
+                try {
+                    await apiFetch('/api/profile/me', {
+                        method: 'PUT',
+                        body: JSON.stringify({
+                            fullName: u.fullName,
+                            gender: u.gender,
+                            birthDateIso: u.birthDateIso,
+                            heightCm: u.heightCm,
+                            weightKg: u.weightKg,
+                            targetWeightKg: u.targetWeightKg,
+                            goal: newGoal,
+                            activityLevel: u.activityLevel,
+                            recalculateTargets: true
+                        })
+                    });
+                    await refreshAllData();
+                    state.diarySettingsPage = 'MAIN';
+                    renderDiarySettingsModal();
+                    showToast('Цель обновлена, нормы КБЖУ пересчитаны');
+                } catch (err) {
+                    showToast(err.message, true);
+                }
+                return;
+            }
+            if (e.target.closest('#settingsOpenProfileBtn')) {
+                $('diarySettingsModal').classList.add('hidden');
+                switchAppTab('profile');
+            }
+        });
+        $('openMeasurementsTabBtn').addEventListener('click', () => switchAppTab('measurements'));
         if (window.matchMedia) {
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
                 if ((localStorage.getItem('caloriecalc_theme_mode') || 'system') === 'system') {
@@ -992,9 +1266,7 @@
         $('mainNav').addEventListener('click', (e) => {
             const btn = e.target.closest('.nav-tab');
             if (!btn) return;
-            const target = btn.getAttribute('data-tab');
-            document.querySelectorAll('#mainNav .nav-tab').forEach((t) => t.classList.toggle('active', t === btn));
-            document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${target}`));
+            switchAppTab(btn.getAttribute('data-tab'));
         });
 
         $('diaryDateInput').addEventListener('change', () => refreshDayLogs().catch((e) => showToast(e.message, true)));

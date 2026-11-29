@@ -134,8 +134,8 @@
                     </button>
                 </div>
 
-                <div class="grid-main">
-                    <article class="card">
+                <div id="diaryTopGrid" class="grid-main">
+                    <article id="diarySummaryCard" class="card">
                         <div class="card__head">
                             <h2>Сводка питания за дату</h2>
                         </div>
@@ -167,7 +167,7 @@
                         </div>
                     </article>
 
-                    <article class="card">
+                    <article id="diaryWaterCard" class="card">
                         <div class="card__head">
                             <h2>Водный баланс</h2>
                             <span id="waterSummaryLabel" class="pill">0 / 2250 мл</span>
@@ -190,6 +190,16 @@
                         <span id="entriesCountBadge" class="pill">0 позиций за день</span>
                     </div>
                     <div id="mealCardsGrid" class="meals-grid"></div>
+                </article>
+
+                <article id="diaryWeightQuickCard" class="card">
+                    <div class="card__head">
+                        <div>
+                            <h2>Трекер веса</h2>
+                            <div id="diaryWeightQuickSub" class="muted small">Текущий вес и целевой ориентир</div>
+                        </div>
+                        <button type="button" id="openMeasurementsTabBtn" class="btn btn--outline btn--sm">Замеры тела →</button>
+                    </div>
                 </article>
             </div>
         </div>
@@ -704,22 +714,17 @@
         </div>
     </section>
 
-    <!-- МОДАЛЬНОЕ ОКНО НАСТРОЕК ДНЕВНИКА (Оформление) -->
+    <!-- МОДАЛЬНОЕ ОКНО НАСТРОЕК ДНЕВНИКА -->
     <div id="diarySettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="diarySettingsTitle">
-        <div class="modal-card water-modal__card stack-sm">
-            <div class="card__head">
-                <h2 id="diarySettingsTitle">Настройки дневника</h2>
-                <button id="closeDiarySettingsBtn" type="button" class="btn btn--outline btn--sm">✕</button>
-            </div>
-            <div class="stack-xs">
-                <strong>Оформление</strong>
-                <div class="muted small">Тема оформления</div>
-                <div class="segmented" id="diaryThemeModeSwitch" role="radiogroup" aria-label="Тема оформления" style="grid-template-columns: repeat(3, 1fr); margin: 4px 0;">
-                    <button type="button" class="segmented__btn" data-theme-mode="system">Системная</button>
-                    <button type="button" class="segmented__btn" data-theme-mode="light">Светлая</button>
-                    <button type="button" class="segmented__btn" data-theme-mode="dark">Тёмная</button>
+        <div class="modal-card settings-modal__card stack-sm">
+            <div class="card__head settings-modal__head">
+                <div class="settings-modal__title-wrap">
+                    <button id="diarySettingsBackBtn" type="button" class="btn btn--outline btn--sm hidden" aria-label="Назад">‹</button>
+                    <h2 id="diarySettingsTitle">Настройки дневника</h2>
                 </div>
+                <button id="closeDiarySettingsBtn" type="button" class="btn btn--outline btn--sm" aria-label="Закрыть">✕</button>
             </div>
+            <div id="diarySettingsBody" class="stack-sm"></div>
         </div>
     </div>
 
