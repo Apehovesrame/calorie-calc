@@ -112,11 +112,32 @@
         <!-- 1. ДНЕВНИК И ВОДА -->
         <div id="tab-diary" class="tab-panel">
             <div class="stack">
+                <div class="diary-topbar">
+                    <span class="diary-topbar__spacer" aria-hidden="true"></span>
+                    <div class="date-stepper" aria-label="Выбор даты дневника">
+                        <button type="button" id="prevDayBtn" class="date-stepper__arrow" title="Предыдущий день" aria-label="Предыдущий день">‹</button>
+                        <label class="date-stepper__label" title="Нажмите для выбора даты">
+                            <span id="diaryDatePretty">Сегодня</span>
+                            <input id="diaryDateInput" type="date" class="date-stepper__input">
+                        </label>
+                        <button type="button" id="nextDayBtn" class="date-stepper__arrow" title="Следующий день" aria-label="Следующий день">›</button>
+                    </div>
+                    <button type="button" id="diarySettingsBtn" class="btn btn--icon" title="Настройки дневника" aria-label="Настройки дневника">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="4" y1="8" x2="10" y2="8"></line>
+                            <circle cx="13" cy="8" r="2.5"></circle>
+                            <line x1="15.5" y1="8" x2="20" y2="8"></line>
+                            <line x1="4" y1="16" x2="8.5" y2="16"></line>
+                            <circle cx="11" cy="16" r="2.5"></circle>
+                            <line x1="13.5" y1="16" x2="20" y2="16"></line>
+                        </svg>
+                    </button>
+                </div>
+
                 <div class="grid-main">
                     <article class="card">
                         <div class="card__head">
                             <h2>Сводка питания за дату</h2>
-                            <input id="diaryDateInput" type="date" class="input-compact">
                         </div>
                         <div class="summary-grid">
                             <div class="calorie-ring-box">
@@ -682,6 +703,25 @@
             </div>
         </div>
     </section>
+
+    <!-- МОДАЛЬНОЕ ОКНО НАСТРОЕК ДНЕВНИКА (Оформление) -->
+    <div id="diarySettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="diarySettingsTitle">
+        <div class="modal-card water-modal__card stack-sm">
+            <div class="card__head">
+                <h2 id="diarySettingsTitle">Настройки дневника</h2>
+                <button id="closeDiarySettingsBtn" type="button" class="btn btn--outline btn--sm">✕</button>
+            </div>
+            <div class="stack-xs">
+                <strong>Оформление</strong>
+                <div class="muted small">Тема оформления</div>
+                <div class="segmented" id="diaryThemeModeSwitch" role="radiogroup" aria-label="Тема оформления" style="grid-template-columns: repeat(3, 1fr); margin: 4px 0;">
+                    <button type="button" class="segmented__btn" data-theme-mode="system">Системная</button>
+                    <button type="button" class="segmented__btn" data-theme-mode="light">Светлая</button>
+                    <button type="button" class="segmented__btn" data-theme-mode="dark">Тёмная</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- МОДАЛЬНОЕ ОКНО РЕДАКТИРОВАНИЯ ВОДЫ (мл) -->
     <div id="waterEditModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="waterModalTitle">

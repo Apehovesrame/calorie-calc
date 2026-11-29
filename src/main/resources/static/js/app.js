@@ -36,8 +36,32 @@
     };
 
     const $ = (id) => document.getElementById(id);
-    const todayIso = () => new Date().toISOString().slice(0, 10);
-    const daysAgoIso = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const localIsoFromDate = (d) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    };
+    const todayIso = () => localIsoFromDate(new Date());
+    const shiftIsoDate = (iso, deltaDays) => {
+        const [y, m, d] = (iso || todayIso()).split('-').map(Number);
+        const dt = new Date(y, (m || 1) - 1, d || 1);
+        dt.setDate(dt.getDate() + deltaDays);
+        return localIsoFromDate(dt);
+    };
+    const daysAgoIso = (n) => shiftIsoDate(todayIso(), -n);
+    const MONTHS_RU_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+    function formatPrettyDiaryDate(iso) {
+        const today = todayIso();
+        const [y, m, d] = (iso || today).split('-').map(Number);
+        const monthWord = MONTHS_RU_GEN[(m || 1) - 1] || '';
+        const base = `${d} ${monthWord}`;
+        if (iso === today) return `Сегодня, ${base}`;
+        if (iso === shiftIsoDate(today, -1)) return `Вчера, ${base}`;
+        if (iso === shiftIsoDate(today, 1)) return `Завтра, ${base}`;
+        const curYear = new Date().getFullYear();
+        return y !== curYear ? `${base} ${y}` : base;
+    }
 
     function showToast(msg, isError = false) {
         const el = $('toastBanner');
@@ -200,6 +224,7 @@
 
     async function refreshDayLogs() {
         const date = $('diaryDateInput').value || todayIso();
+        $('diaryDatePretty').textContent = formatPrettyDiaryDate(date);
         const [diary, waterLogs] = await Promise.all([
             apiFetch(`/api/diary?date=${encodeURIComponent(date)}`),
             apiFetch(`/api/tracking/water?date=${encodeURIComponent(date)}`)
@@ -551,12 +576,17 @@
         showToast(`${title}: ${body}`);
     }
 
-    function applyTheme(theme) {
-        const dark = theme === 'dark';
-        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-        $('themeMoonIcon').classList.toggle('hidden', dark);
-        $('themeSunIcon').classList.toggle('hidden', !dark);
-        localStorage.setItem('caloriecalc_theme', dark ? 'dark' : 'light');
+    function applyThemeMode(mode) {
+        const safeMode = (mode === 'light' || mode === 'dark' || mode === 'system') ? mode : 'system';
+        localStorage.setItem('caloriecalc_theme_mode', safeMode);
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const resolvedDark = safeMode === 'dark' || (safeMode === 'system' && prefersDark);
+        document.documentElement.setAttribute('data-theme', resolvedDark ? 'dark' : 'light');
+        $('themeMoonIcon').classList.toggle('hidden', resolvedDark);
+        $('themeSunIcon').classList.toggle('hidden', !resolvedDark);
+        document.querySelectorAll('#diaryThemeModeSwitch .segmented__btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-theme-mode') === safeMode);
+        });
     }
 
     function renderCatalogSelectors() {
@@ -909,8 +939,28 @@
     function bindEvents() {
         $('themeToggleBtn').addEventListener('click', () => {
             const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-            applyTheme(next);
+            applyThemeMode(next);
         });
+        $('diarySettingsBtn').addEventListener('click', () => {
+            applyThemeMode(localStorage.getItem('caloriecalc_theme_mode') || 'system');
+            $('diarySettingsModal').classList.remove('hidden');
+        });
+        $('closeDiarySettingsBtn').addEventListener('click', () => $('diarySettingsModal').classList.add('hidden'));
+        $('diarySettingsModal').addEventListener('click', (e) => {
+            if (e.target === $('diarySettingsModal')) $('diarySettingsModal').classList.add('hidden');
+        });
+        $('diaryThemeModeSwitch').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-theme-mode]');
+            if (!btn) return;
+            applyThemeMode(btn.getAttribute('data-theme-mode'));
+        });
+        if (window.matchMedia) {
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+                if ((localStorage.getItem('caloriecalc_theme_mode') || 'system') === 'system') {
+                    applyThemeMode('system');
+                }
+            });
+        }
 
         $('tabLoginBtn').addEventListener('click', () => setAuthMode('login'));
         $('tabRegisterBtn').addEventListener('click', () => setAuthMode('register'));
@@ -948,6 +998,14 @@
         });
 
         $('diaryDateInput').addEventListener('change', () => refreshDayLogs().catch((e) => showToast(e.message, true)));
+        $('prevDayBtn').addEventListener('click', () => {
+            $('diaryDateInput').value = shiftIsoDate($('diaryDateInput').value || todayIso(), -1);
+            refreshDayLogs().catch((e) => showToast(e.message, true));
+        });
+        $('nextDayBtn').addEventListener('click', () => {
+            $('diaryDateInput').value = shiftIsoDate($('diaryDateInput').value || todayIso(), 1);
+            refreshDayLogs().catch((e) => showToast(e.message, true));
+        });
 
         $('mealCardsGrid').addEventListener('click', async (e) => {
             const plusBtn = e.target.closest('[data-open-meal]');
@@ -1505,7 +1563,7 @@
     }
 
     async function bootstrap() {
-        applyTheme(localStorage.getItem('caloriecalc_theme') === 'dark' ? 'dark' : 'light');
+        applyThemeMode(localStorage.getItem('caloriecalc_theme_mode') || localStorage.getItem('caloriecalc_theme') || 'system');
         bindEvents();
         startWebNotificationTicker();
         if (state.token) {

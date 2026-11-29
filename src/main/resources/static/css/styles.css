@@ -881,6 +881,74 @@ input:focus, select:focus, textarea:focus {
     color: #f59e0b;
 }
 
+.diary-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 2px;
+}
+
+.diary-topbar__spacer {
+    width: 38px;
+    flex-shrink: 0;
+}
+
+.date-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+}
+
+.date-stepper__arrow {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.7rem;
+    line-height: 1;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+}
+
+.date-stepper__arrow:hover {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--primary);
+}
+
+.date-stepper__label {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 12px;
+    border-radius: 12px;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.date-stepper__label:hover {
+    background: var(--surface);
+}
+
+.date-stepper__input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    border: none;
+    padding: 0;
+}
+
 .bmi-header-line {
     display: flex;
     align-items: baseline;
