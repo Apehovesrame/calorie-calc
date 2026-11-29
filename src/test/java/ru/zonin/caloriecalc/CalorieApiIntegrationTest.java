@@ -357,5 +357,35 @@ class CalorieApiIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.weighInDayOfWeek").value(1))
             .andExpect(jsonPath("$.weighInTime").value("07:30"));
+
+        // 4. Проверка расчёта ККБЖУ и ИМТ для FEMALE / 2003-02-05 / 160 см / 50 кг / цель 40 кг / MAINTAIN / SEDENTARY
+        mockMvc.perform(put("/api/profile/me")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "fullName": "Максим Зонин",
+                      "gender": "FEMALE",
+                      "birthDateIso": "2003-02-05",
+                      "heightCm": 160,
+                      "weightKg": 50.0,
+                      "targetWeightKg": 40.0,
+                      "goal": "MAINTAIN",
+                      "activityLevel": "SEDENTARY",
+                      "recalculateTargets": true
+                    }
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.dailyCaloriesTarget").value(1469))
+            .andExpect(jsonPath("$.proteinTargetG").value(99))
+            .andExpect(jsonPath("$.fatTargetG").value(46))
+            .andExpect(jsonPath("$.carbsTargetG").value(165))
+            .andExpect(jsonPath("$.waterTargetMl").value(1500));
+
+        mockMvc.perform(get("/api/profile/bmi")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.bmi").value(19.5))
+            .andExpect(jsonPath("$.categoryTitle").value("Нормальная масса тела"));
     }
 }

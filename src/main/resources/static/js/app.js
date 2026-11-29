@@ -1281,12 +1281,27 @@
         });
 
         async function submitProfileUpdate(fullNameOverride = null) {
-            const heightCm = Number($('profHeight').value);
-            const weightKg = Number($('profWeight').value);
-            const targetWeightKg = Number($('profTargetWeight').value);
+            const parseNum = (id) => Number(String($(id).value || '').trim().replace(',', '.'));
+            const heightCm = Math.round(parseNum('profHeight'));
+            const weightKg = parseNum('profWeight');
+            const targetWeightKg = parseNum('profTargetWeight');
+            const birthDateIso = ($('profBirth').value || '').trim();
             const nameVal = (fullNameOverride || $('profName').value || state.user.fullName).trim();
-            if (nameVal.length < 2 || heightCm < 100 || heightCm > 250 || weightKg < 30 || weightKg > 300 || targetWeightKg < 30 || targetWeightKg > 300) {
-                showToast('Проверьте рост (100–250 см), вес и целевой вес (30–300 кг)', true);
+            const goal = $('profGoal').value;
+            const recalc = $('profRecalcCheck').checked;
+            const statusBox = $('profileFormStatus');
+
+            if (
+                nameVal.length < 2 ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(birthDateIso) ||
+                !Number.isFinite(heightCm) || heightCm < 100 || heightCm > 250 ||
+                !Number.isFinite(weightKg) || weightKg < 30 || weightKg > 300 ||
+                !Number.isFinite(targetWeightKg) || targetWeightKg < 30 || targetWeightKg > 300
+            ) {
+                const msg = 'Проверьте дату рождения, рост (100–250 см), вес и цель (30–300 кг)';
+                statusBox.textContent = msg;
+                statusBox.classList.remove('hidden');
+                showToast(msg, true);
                 return;
             }
             try {
@@ -1295,18 +1310,32 @@
                     body: JSON.stringify({
                         fullName: nameVal,
                         gender: $('profGender').value,
-                        birthDateIso: $('profBirth').value,
+                        birthDateIso,
                         heightCm,
                         weightKg,
                         targetWeightKg,
-                        goal: $('profGoal').value,
+                        goal,
                         activityLevel: $('profActivity').value,
-                        recalculateTargets: $('profRecalcCheck').checked
+                        recalculateTargets: recalc
                     })
                 });
                 await refreshAllData();
+                const u = state.user;
+                const bmiText = $('bmiValueLabel').textContent;
+                let msg = `Сохранено: ИМТ ${bmiText} • ${u.dailyCaloriesTarget} ккал/день (Б ${u.proteinTargetG} / Ж ${u.fatTargetG} / У ${u.carbsTargetG})`;
+                if (targetWeightKg < weightKg - 0.5 && goal === 'MAINTAIN') {
+                    msg += '. Подсказка: цель по весу ниже текущего — для дефицита калорий выберите «Похудеть» в поле «Цель».';
+                } else if (targetWeightKg > weightKg + 0.5 && goal !== 'GAIN_MUSCLE') {
+                    msg += '. Подсказка: цель по весу выше текущего — для набора выберите «Набрать массу» в поле «Цель».';
+                }
+                statusBox.textContent = msg;
+                statusBox.classList.remove('hidden');
                 showToast('Параметры тела и суточные нормы обновлены');
-            } catch (err) { showToast(err.message, true); }
+            } catch (err) {
+                statusBox.textContent = err.message;
+                statusBox.classList.remove('hidden');
+                showToast(err.message, true);
+            }
         }
 
         $('profileForm').addEventListener('submit', async (e) => {

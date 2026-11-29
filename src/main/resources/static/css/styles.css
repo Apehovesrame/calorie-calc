@@ -360,13 +360,18 @@ input:focus, select:focus, textarea:focus {
 }
 
 .toast {
-    margin-bottom: 14px;
-    padding: 11px 14px;
+    position: fixed;
+    top: 74px;
+    right: 20px;
+    z-index: 95;
+    max-width: min(440px, calc(100vw - 32px));
+    padding: 12px 16px;
     border-radius: 12px;
-    background: var(--surface-alt);
-    border: 1px solid var(--primary);
+    background: var(--surface);
+    border: 1.5px solid var(--primary);
     color: var(--text);
-    font-weight: 500;
+    font-weight: 600;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
 }
 
 .toast.is-error {
