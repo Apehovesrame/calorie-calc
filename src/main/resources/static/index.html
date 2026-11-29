@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CalorieCalc — Сервис расчёта калорийности блюд</title>
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="topbar__inner">
+        <div class="brand">
+            <div class="brand__logo" aria-hidden="true">K</div>
+            <div>
+                <div class="brand__title">CalorieCalc Web</div>
+                <div class="brand__subtitle">Spring Boot + PostgreSQL + REST API</div>
+            </div>
+        </div>
+        <div class="topbar__actions">
+            <a class="btn btn--ghost btn--sm" href="/swagger-ui.html" target="_blank" rel="noopener">Swagger UI</a>
+            <button id="themeToggleBtn" type="button" class="btn btn--ghost btn--sm" title="Переключить тему">Тема</button>
+            <div id="userChip" class="user-chip hidden">
+                <span id="userNameBadge"></span>
+                <span id="userRoleBadge" class="role-badge"></span>
+                <button id="logoutBtn" type="button" class="btn btn--outline btn--sm">Выход</button>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="container">
+    <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- ЭКРАН ВХОДА И РЕГИСТРАЦИИ -->
+    <section id="authSection" class="auth-wrap">
+        <article class="card auth-card">
+            <div class="auth-header">
+                <h1>Сервис расчёта калорийности блюд</h1>
+                <p class="muted">Единая серверная база PostgreSQL для веб-клиента и Android-приложения</p>
+            </div>
+
+            <div class="segmented" role="tablist">
+                <button id="tabLoginBtn" type="button" class="segmented__btn active" data-auth-tab="login">Вход</button>
+                <button id="tabRegisterBtn" type="button" class="segmented__btn" data-auth-tab="register">Регистрация</button>
+            </div>
+
+            <form id="authForm" class="stack" novalidate>
+                <div id="fullNameGroup" class="field hidden">
+                    <label for="authFullName">Имя и фамилия</label>
+                    <input id="authFullName" type="text" placeholder="Михаил Зонин" autocomplete="name">
+                </div>
+                <div class="field">
+                    <label for="authEmail">Электронная почта</label>
+                    <input id="authEmail" type="email" value="m.zonin@mail.ru" required autocomplete="email">
+                </div>
+                <div class="field">
+                    <label for="authPassword">Пароль</label>
+                    <input id="authPassword" type="password" value="User123" required autocomplete="current-password">
+                </div>
+                <div id="authErrorBox" class="alert alert--error hidden"></div>
+                <button id="authSubmitBtn" type="submit" class="btn btn--primary btn--full">Войти в систему</button>
+            </form>
+
+            <div class="divider"></div>
+            <p class="muted small">Демо-учётные записи для проверки ролевого доступа:</p>
+            <div class="row-2">
+                <button type="button" id="demoUserBtn" class="btn btn--outline">USER (m.zonin@mail.ru)</button>
+                <button type="button" id="demoAdminBtn" class="btn btn--outline">ADMIN (admin@caloriecalc.ru)</button>
+            </div>
+        </article>
+    </section>
+
+    <!-- ОСНОВНАЯ ПАНЕЛЬ ПОСЛЕ ВХОДА -->
+    <section id="appSection" class="hidden">
+        <nav id="mainNav" class="nav-tabs" aria-label="Разделы приложения">
+            <button type="button" class="nav-tab active" data-tab="diary">Дневник и замеры</button>
+            <button type="button" class="nav-tab" data-tab="catalog">Рецепты и продукты</button>
+            <button type="button" class="nav-tab" data-tab="profile">Профиль и ИМТ</button>
+            <button type="button" class="nav-tab" data-tab="reports">Отчёты и E-mail</button>
+            <button type="button" id="adminNavTab" class="nav-tab hidden" data-tab="admin">Кабинет администратора</button>
+        </nav>
+
+        <!-- 1. ДНЕВНИК, ВОДА И ЗАМЕРЫ -->
+        <div id="tab-diary" class="tab-panel">
+            <div class="grid-main">
+                <div class="stack">
+                    <article class="card">
+                        <div class="card__head">
+                            <h2>Сводка питания за дату</h2>
+                            <input id="diaryDateInput" type="date" class="input-compact">
+                        </div>
+                        <div class="summary-grid">
+                            <div class="calorie-ring-box">
+                                <svg class="calorie-ring" viewBox="0 0 120 120" aria-hidden="true">
+                                    <circle class="ring-bg" cx="60" cy="60" r="50"></circle>
+                                    <circle id="calorieRingArc" class="ring-fg" cx="60" cy="60" r="50" stroke-dasharray="314" stroke-dashoffset="314"></circle>
+                                </svg>
+                                <div class="ring-center">
+                                    <strong id="sumCaloriesValue">0</strong>
+                                    <span id="sumCaloriesTarget">/ 2200 ккал</span>
+                                </div>
+                            </div>
+                            <div class="macros-bars">
+                                <div class="macro-row">
+                                    <div class="macro-row__label"><span>Белки</span><span id="sumProteinLabel">0 / 0 г</span></div>
+                                    <div class="progress"><div id="sumProteinBar" class="progress__fill progress--p"></div></div>
+                                </div>
+                                <div class="macro-row">
+                                    <div class="macro-row__label"><span>Жиры</span><span id="sumFatLabel">0 / 0 г</span></div>
+                                    <div class="progress"><div id="sumFatBar" class="progress__fill progress--f"></div></div>
+                                </div>
+                                <div class="macro-row">
+                                    <div class="macro-row__label"><span>Углеводы</span><span id="sumCarbsLabel">0 / 0 г</span></div>
+                                    <div class="progress"><div id="sumCarbsBar" class="progress__fill progress--c"></div></div>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <article class="card">
+                        <div class="card__head">
+                            <h2>Приёмы пищи</h2>
+                            <span id="entriesCountBadge" class="pill">0 записей</span>
+                        </div>
+                        <div id="diaryEntriesList" class="stack-sm"></div>
+                    </article>
+                </div>
+
+                <div class="stack">
+                    <article class="card">
+                        <h2>Добавить в дневник</h2>
+                        <form id="addDiaryForm" class="stack-sm" novalidate>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="diaryMealSelect">Приём пищи</label>
+                                    <select id="diaryMealSelect">
+                                        <option value="BREAKFAST">Завтрак</option>
+                                        <option value="LUNCH">Обед</option>
+                                        <option value="DINNER">Ужин</option>
+                                        <option value="SNACK">Перекус</option>
+                                    </select>
+                                </div>
+                                <div class="field">
+                                    <label for="diaryTypeSelect">Тип позиции</label>
+                                    <select id="diaryTypeSelect">
+                                        <option value="PRODUCT">Продукт</option>
+                                        <option value="RECIPE">Блюдо / рецепт</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="diaryItemSelect">Позиция из каталога</label>
+                                <select id="diaryItemSelect"></select>
+                            </div>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="diaryWeightInput">Масса (г)</label>
+                                    <input id="diaryWeightInput" type="number" min="1" max="5000" step="1" value="150" required>
+                                </div>
+                                <div class="field">
+                                    <label for="diaryTimeInput">Время</label>
+                                    <input id="diaryTimeInput" type="time" value="12:30" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn--primary btn--full">Добавить запись</button>
+                        </form>
+                    </article>
+
+                    <article class="card">
+                        <div class="card__head">
+                            <h2>Водный баланс</h2>
+                            <span id="waterSummaryLabel" class="pill">0 / 2250 мл</span>
+                        </div>
+                        <div class="progress"><div id="waterBar" class="progress__fill progress--w"></div></div>
+                        <div class="row-2 mt-sm">
+                            <button type="button" id="addWater250Btn" class="btn btn--outline">+250 мл</button>
+                            <button type="button" id="addWater500Btn" class="btn btn--outline">+500 мл</button>
+                        </div>
+                        <div id="waterLogsList" class="stack-xs mt-sm"></div>
+                    </article>
+
+                    <article class="card">
+                        <h2>Замеры веса и тела</h2>
+                        <form id="addMeasurementForm" class="row-2" novalidate>
+                            <input id="measWeightInput" type="number" min="30" max="300" step="0.1" placeholder="Вес, кг" required>
+                            <input id="measWaistInput" type="number" min="40" max="200" step="0.5" placeholder="Талия, см (опц.)">
+                            <button type="submit" class="btn btn--primary span-2">Сохранить замер</button>
+                        </form>
+                        <div id="measurementsList" class="stack-xs mt-sm"></div>
+                    </article>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. СПРАВОЧНИК И КОНСТРУКТОР РЕЦЕПТОВ -->
+        <div id="tab-catalog" class="tab-panel hidden">
+            <div class="grid-main">
+                <div class="stack">
+                    <article class="card">
+                        <div class="card__head">
+                            <h2>Личная коллекция и системные рецепты</h2>
+                            <label class="checkbox-inline">
+                                <input id="onlyFavFilter" type="checkbox"> Только избранные
+                            </label>
+                        </div>
+                        <div id="recipesList" class="stack-sm"></div>
+                    </article>
+
+                    <article class="card">
+                        <div class="card__head">
+                            <h2>Справочник продуктов (на 100 г)</h2>
+                            <input id="productSearchInput" type="search" class="input-compact" placeholder="Поиск продукта...">
+                        </div>
+                        <div class="row-wrap mt-xs" id="productCategoryFilterWrap">
+                            <select id="productCategoryFilter"></select>
+                        </div>
+                        <div class="table-wrap mt-sm">
+                            <table class="data-table">
+                                <thead>
+                                <tr>
+                                    <th>Продукт</th>
+                                    <th>Категория</th>
+                                    <th>Ккал</th>
+                                    <th>Б / Ж / У</th>
+                                    <th>Порция</th>
+                                </tr>
+                                </thead>
+                                <tbody id="productsTableBody"></tbody>
+                            </table>
+                        </div>
+                    </article>
+                </div>
+
+                <div class="stack">
+                    <article class="card">
+                        <h2>Конструктор рецептов</h2>
+                        <form id="recipeBuilderForm" class="stack-sm" novalidate>
+                            <div class="field">
+                                <label for="recNameInput">Название блюда</label>
+                                <input id="recNameInput" type="text" placeholder="Боул с курицей и рисом" required>
+                            </div>
+                            <div class="field">
+                                <label for="recDescInput">Описание приготовления</label>
+                                <textarea id="recDescInput" rows="2" placeholder="Смешать ингредиенты..."></textarea>
+                            </div>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="recCatSelect">Категория</label>
+                                    <select id="recCatSelect"></select>
+                                </div>
+                                <div class="field">
+                                    <label for="recServingsInput">Порций</label>
+                                    <input id="recServingsInput" type="number" min="1" max="30" value="2" required>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="recTimeInput">Время готовки (мин)</label>
+                                <input id="recTimeInput" type="number" min="1" max="300" value="20" required>
+                            </div>
+                            <div class="card__head">
+                                <strong>Ингредиенты</strong>
+                                <button type="button" id="addBuilderIngBtn" class="btn btn--outline btn--sm">+ Ингредиент</button>
+                            </div>
+                            <div id="builderIngredientsWrap" class="stack-xs"></div>
+                            <div id="builderPreviewBox" class="pill-box">Итого: 0 ккал • 0 г</div>
+                            <button type="submit" class="btn btn--primary btn--full">Сохранить блюдо в коллекцию</button>
+                        </form>
+                    </article>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. ПРОФИЛЬ И ИМТ -->
+        <div id="tab-profile" class="tab-panel hidden">
+            <div class="grid-main">
+                <article class="card">
+                    <h2>Антропометрия и цели профиля</h2>
+                    <form id="profileForm" class="stack-sm" novalidate>
+                        <div class="field">
+                            <label for="profName">Имя и фамилия</label>
+                            <input id="profName" type="text" required>
+                        </div>
+                        <div class="row-2">
+                            <div class="field">
+                                <label for="profGender">Пол</label>
+                                <select id="profGender">
+                                    <option value="MALE">Мужской</option>
+                                    <option value="FEMALE">Женский</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="profBirth">Дата рождения</label>
+                                <input id="profBirth" type="date" required>
+                            </div>
+                        </div>
+                        <div class="row-3">
+                            <div class="field">
+                                <label for="profHeight">Рост (см)</label>
+                                <input id="profHeight" type="number" min="100" max="250" required>
+                            </div>
+                            <div class="field">
+                                <label for="profWeight">Вес (кг)</label>
+                                <input id="profWeight" type="number" min="30" max="300" step="0.1" required>
+                            </div>
+                            <div class="field">
+                                <label for="profTargetWeight">Цель (кг)</label>
+                                <input id="profTargetWeight" type="number" min="30" max="300" step="0.1" required>
+                            </div>
+                        </div>
+                        <div class="row-2">
+                            <div class="field">
+                                <label for="profGoal">Цель</label>
+                                <select id="profGoal">
+                                    <option value="LOSE_WEIGHT">Похудеть</option>
+                                    <option value="MAINTAIN">Поддерживать форму</option>
+                                    <option value="GAIN_MUSCLE">Набрать массу</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="profActivity">Активность</label>
+                                <select id="profActivity">
+                                    <option value="SEDENTARY">Минимальная</option>
+                                    <option value="LIGHT">Лёгкая</option>
+                                    <option value="MODERATE">Умеренная</option>
+                                    <option value="ACTIVE">Высокая</option>
+                                    <option value="VERY_ACTIVE">Очень высокая</option>
+                                </select>
+                            </div>
+                        </div>
+                        <label class="checkbox-inline">
+                            <input id="profRecalcCheck" type="checkbox" checked> Автоматически пересчитать ККБЖУ (Миффлин — Сан Жеор)
+                        </label>
+                        <button type="submit" class="btn btn--primary">Сохранить профиль</button>
+                    </form>
+                </article>
+
+                <div class="stack">
+                    <article class="card">
+                        <h2>Индекс массы тела (ИМТ)</h2>
+                        <div id="bmiResultCard" class="stack-xs">
+                            <div class="bmi-value" id="bmiValueLabel">—</div>
+                            <div id="bmiCategoryLabel" class="pill">—</div>
+                            <p id="bmiAdviceLabel" class="muted"></p>
+                            <p id="bmiRangeLabel" class="small muted"></p>
+                        </div>
+                    </article>
+
+                    <article class="card">
+                        <h2>Текущие суточные нормы</h2>
+                        <div id="targetsSummaryBox" class="pill-box"></div>
+                    </article>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. ОТЧЁТЫ EXCEL / PDF И E-MAIL -->
+        <div id="tab-reports" class="tab-panel hidden">
+            <div class="grid-main">
+                <article class="card">
+                    <h2>Экспорт сводных отчётов из PostgreSQL</h2>
+                    <p class="muted">Файлы формируются на сервере Spring Boot (Apache POI `.xlsx` и OpenPDF `.pdf`).</p>
+                    <div class="row-2 mt-sm">
+                        <div class="field">
+                            <label for="repFromInput">Начало периода</label>
+                            <input id="repFromInput" type="date">
+                        </div>
+                        <div class="field">
+                            <label for="repToInput">Конец периода</label>
+                            <input id="repToInput" type="date">
+                        </div>
+                    </div>
+                    <div class="row-2 mt-sm">
+                        <button type="button" id="downloadXlsxBtn" class="btn btn--primary">Скачать Excel (.xlsx)</button>
+                        <button type="button" id="downloadPdfBtn" class="btn btn--outline">Скачать PDF (.pdf)</button>
+                    </div>
+                </article>
+
+                <article class="card">
+                    <h2>E-mail уведомления</h2>
+                    <p class="muted">Отправка суточной сводки по рациону и воде на электронную почту пользователя через <code>JavaMailSender</code>.</p>
+                    <div class="field mt-sm">
+                        <label for="emailDateInput">Дата сводки</label>
+                        <input id="emailDateInput" type="date">
+                    </div>
+                    <button type="button" id="sendEmailBtn" class="btn btn--primary mt-sm">Отправить сводку на e-mail</button>
+                    <div id="emailStatusBox" class="pill-box mt-sm hidden"></div>
+                </article>
+            </div>
+        </div>
+
+        <!-- 5. КАБИНЕТ АДМИНИСТРАТОРА (ТОЛЬКО ROLE=ADMIN) -->
+        <div id="tab-admin" class="tab-panel hidden">
+            <div class="grid-main">
+                <article class="card">
+                    <h2>Управление пользователями</h2>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Пользователь</th>
+                                <th>Роль</th>
+                                <th>Статус</th>
+                                <th>Действия</th>
+                            </tr>
+                            </thead>
+                            <tbody id="adminUsersBody"></tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="card">
+                    <h2>Добавить продукт в справочник</h2>
+                    <form id="adminProductForm" class="stack-sm" novalidate>
+                        <div class="field">
+                            <label for="admProdName">Название продукта</label>
+                            <input id="admProdName" type="text" placeholder="Индейка запечённая" required>
+                        </div>
+                        <div class="row-2">
+                            <div class="field">
+                                <label for="admProdCat">Категория</label>
+                                <select id="admProdCat"></select>
+                            </div>
+                            <div class="field">
+                                <label for="admProdServing">Порция (г)</label>
+                                <input id="admProdServing" type="number" min="1" max="2000" value="150" required>
+                            </div>
+                        </div>
+                        <div class="row-2">
+                            <div class="field">
+                                <label for="admProdCal">Ккал / 100 г</label>
+                                <input id="admProdCal" type="number" min="0" max="950" step="0.1" value="140" required>
+                            </div>
+                            <div class="field">
+                                <label for="admProdProt">Белки / 100 г</label>
+                                <input id="admProdProt" type="number" min="0" max="100" step="0.1" value="24" required>
+                            </div>
+                        </div>
+                        <div class="row-2">
+                            <div class="field">
+                                <label for="admProdFat">Жиры / 100 г</label>
+                                <input id="admProdFat" type="number" min="0" max="100" step="0.1" value="3.5" required>
+                            </div>
+                            <div class="field">
+                                <label for="admProdCarbs">Углеводы / 100 г</label>
+                                <input id="admProdCarbs" type="number" min="0" max="100" step="0.1" value="0.5" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn--primary">Добавить продукт в БД</button>
+                    </form>
+                </article>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script src="/js/app.js"></script>
+</body>
+</html>

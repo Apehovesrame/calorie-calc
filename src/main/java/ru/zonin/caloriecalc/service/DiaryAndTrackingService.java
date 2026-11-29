@@ -208,6 +208,16 @@ public class DiaryAndTrackingService {
         return new DiaryAndTrackingDtos.WaterLogDto(saved.getId(), saved.getDateIso(), saved.getAmountMl(), saved.getTimeHhMm());
     }
 
+    @Transactional
+    public void deleteWaterLog(Long userId, Long waterLogId) {
+        WaterLogEntity log = waterRepository.findById(waterLogId)
+            .orElseThrow(() -> new ResourceNotFoundException("Запись воды с ID " + waterLogId + " не найдена"));
+        if (!log.getUser().getId().equals(userId)) {
+            throw new ForbiddenOperationException("Нельзя удалять чужие записи водного баланса");
+        }
+        waterRepository.delete(log);
+    }
+
     // --- Замеры тела ---
 
     public List<DiaryAndTrackingDtos.BodyMeasurementDto> getMeasurements(Long userId) {
@@ -232,6 +242,16 @@ public class DiaryAndTrackingService {
         m.setThighCm(req.thighCm());
         user.setWeightKg(req.weightKg());
         return toMeasurementDto(measurementRepository.save(m));
+    }
+
+    @Transactional
+    public void deleteMeasurement(Long userId, Long measurementId) {
+        BodyMeasurementEntity m = measurementRepository.findById(measurementId)
+            .orElseThrow(() -> new ResourceNotFoundException("Замер тела с ID " + measurementId + " не найден"));
+        if (!m.getUser().getId().equals(userId)) {
+            throw new ForbiddenOperationException("Нельзя удалять чужие замеры тела");
+        }
+        measurementRepository.delete(m);
     }
 
     public DiaryAndTrackingDtos.DiaryEntryDto toDiaryDto(DiaryEntryEntity e) {

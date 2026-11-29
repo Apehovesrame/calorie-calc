@@ -1,0 +1,758 @@
+(() => {
+    const state = {
+        token: localStorage.getItem('caloriecalc_jwt') || '',
+        authMode: 'login',
+        user: null,
+        categories: [],
+        products: [],
+        recipes: [],
+        diary: [],
+        waterLogs: [],
+        measurements: [],
+        builderRows: []
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const todayIso = () => new Date().toISOString().slice(0, 10);
+    const daysAgoIso = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+    function showToast(msg, isError = false) {
+        const el = $('toastBanner');
+        el.textContent = msg;
+        el.classList.toggle('is-error', isError);
+        el.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => el.classList.add('hidden'), 5000);
+    }
+
+    async function apiFetch(url, options = {}) {
+        const headers = Object.assign({}, options.headers || {});
+        if (state.token) {
+            headers['Authorization'] = `Bearer ${state.token}`;
+        }
+        if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+            headers['Content-Type'] = 'application/json';
+        }
+        const res = await fetch(url, Object.assign({}, options, { headers }));
+        if (res.status === 204) return null;
+
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok) {
+            let message = `Ошибка HTTP ${res.status}`;
+            try {
+                const errJson = await res.json();
+                if (errJson && errJson.message) message = errJson.message;
+            } catch (_) { /* ignore non-JSON */ }
+            if (res.status === 401 && url !== '/api/auth/login' && url !== '/api/auth/register') {
+                logout(false);
+            }
+            throw new Error(message);
+        }
+        return contentType.includes('application/json') ? res.json() : res;
+    }
+
+    // --- Клиентская валидация ---
+    function validateEmail(email) {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    }
+
+    function validatePassword(pass) {
+        return pass.length >= 6 && /[A-Za-zА-Яа-яЁё]/.test(pass) && /\d/.test(pass);
+    }
+
+    function setAuthMode(mode) {
+        state.authMode = mode;
+        $('tabLoginBtn').classList.toggle('active', mode === 'login');
+        $('tabRegisterBtn').classList.toggle('active', mode === 'register');
+        $('fullNameGroup').classList.toggle('hidden', mode === 'login');
+        $('authSubmitBtn').textContent = mode === 'login' ? 'Войти в систему' : 'Зарегистрироваться';
+        $('authErrorBox').classList.add('hidden');
+    }
+
+    async function handleAuthSubmit(e) {
+        e.preventDefault();
+        const email = $('authEmail').value.trim();
+        const password = $('authPassword').value;
+        const fullName = $('authFullName').value.trim();
+        const errBox = $('authErrorBox');
+
+        if (!validateEmail(email)) {
+            errBox.textContent = 'Введите корректный адрес электронной почты (клиентская проверка)';
+            errBox.classList.remove('hidden');
+            return;
+        }
+        if (state.authMode === 'register') {
+            if (fullName.length < 2) {
+                errBox.textContent = 'Имя должно содержать не менее 2 символов';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            if (!validatePassword(password)) {
+                errBox.textContent = 'Пароль должен быть от 6 символов и содержать букву и цифру';
+                errBox.classList.remove('hidden');
+                return;
+            }
+        } else if (!password) {
+            errBox.textContent = 'Введите пароль';
+            errBox.classList.remove('hidden');
+            return;
+        }
+        errBox.classList.add('hidden');
+
+        try {
+            const endpoint = state.authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+            const payload = state.authMode === 'login'
+                ? { email, password }
+                : { email, password, fullName };
+            const auth = await apiFetch(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+            state.token = auth.token;
+            state.user = auth.user;
+            localStorage.setItem('caloriecalc_jwt', auth.token);
+            await enterApp();
+            showToast(`Добро пожаловать, ${auth.user.fullName}!`);
+        } catch (err) {
+            errBox.textContent = err.message;
+            errBox.classList.remove('hidden');
+        }
+    }
+
+    function logout(notify = true) {
+        state.token = '';
+        state.user = null;
+        localStorage.removeItem('caloriecalc_jwt');
+        $('authSection').classList.remove('hidden');
+        $('appSection').classList.add('hidden');
+        $('userChip').classList.add('hidden');
+        if (notify) showToast('Вы вышли из системы');
+    }
+
+    async function enterApp() {
+        $('authSection').classList.add('hidden');
+        $('appSection').classList.remove('hidden');
+        $('userChip').classList.remove('hidden');
+        $('userNameBadge').textContent = state.user.fullName;
+        $('userRoleBadge').textContent = state.user.role;
+        $('adminNavTab').classList.toggle('hidden', state.user.role !== 'ADMIN');
+
+        if (!$('diaryDateInput').value) $('diaryDateInput').value = todayIso();
+        if (!$('repToInput').value) $('repToInput').value = todayIso();
+        if (!$('repFromInput').value) $('repFromInput').value = daysAgoIso(7);
+        if (!$('emailDateInput').value) $('emailDateInput').value = todayIso();
+
+        await refreshAllData();
+    }
+
+    async function refreshAllData() {
+        const [profile, categories, products, recipes, measurements] = await Promise.all([
+            apiFetch('/api/profile/me'),
+            apiFetch('/api/categories'),
+            apiFetch('/api/products'),
+            apiFetch('/api/recipes'),
+            apiFetch('/api/tracking/measurements')
+        ]);
+        state.user = profile;
+        state.categories = categories;
+        state.products = products;
+        state.recipes = recipes;
+        state.measurements = measurements;
+
+        $('userNameBadge').textContent = profile.fullName;
+        $('userRoleBadge').textContent = profile.role;
+        $('adminNavTab').classList.toggle('hidden', profile.role !== 'ADMIN');
+
+        await Promise.all([refreshDayLogs(), refreshBmi()]);
+        renderCatalogSelectors();
+        renderProductsTable();
+        renderRecipes();
+        renderProfileForm();
+        renderMeasurements();
+        if (state.builderRows.length === 0 && products.length > 0) {
+            state.builderRows = [{ productId: products[0].id, weightGrams: products[0].defaultServingG || 100 }];
+        }
+        renderBuilderRows();
+        if (profile.role === 'ADMIN') {
+            await refreshAdminUsers();
+        }
+    }
+
+    async function refreshDayLogs() {
+        const date = $('diaryDateInput').value || todayIso();
+        const [diary, waterLogs] = await Promise.all([
+            apiFetch(`/api/diary?date=${encodeURIComponent(date)}`),
+            apiFetch(`/api/tracking/water?date=${encodeURIComponent(date)}`)
+        ]);
+        state.diary = diary;
+        state.waterLogs = waterLogs;
+        renderDiarySummaryAndList();
+        renderWaterLogs();
+    }
+
+    function renderDiarySummaryAndList() {
+        const u = state.user;
+        const tot = state.diary.reduce((acc, e) => ({
+            cal: acc.cal + e.calories,
+            p: acc.p + e.protein,
+            f: acc.f + e.fat,
+            c: acc.c + e.carbs
+        }), { cal: 0, p: 0, f: 0, c: 0 });
+
+        $('sumCaloriesValue').textContent = Math.round(tot.cal);
+        $('sumCaloriesTarget').textContent = `/ ${u.dailyCaloriesTarget} ккал`;
+        const circ = 314;
+        const calRatio = Math.min(1, tot.cal / Math.max(1, u.dailyCaloriesTarget));
+        $('calorieRingArc').style.strokeDashoffset = String(circ * (1 - calRatio));
+
+        const setBar = (barId, labelId, val, target) => {
+            $(labelId).textContent = `${val.toFixed(1)} / ${target} г`;
+            $(barId).style.width = `${Math.min(100, (val / Math.max(1, target)) * 100)}%`;
+        };
+        setBar('sumProteinBar', 'sumProteinLabel', tot.p, u.proteinTargetG);
+        setBar('sumFatBar', 'sumFatLabel', tot.f, u.fatTargetG);
+        setBar('sumCarbsBar', 'sumCarbsLabel', tot.c, u.carbsTargetG);
+
+        $('entriesCountBadge').textContent = `${state.diary.length} записей`;
+        const list = $('diaryEntriesList');
+        if (state.diary.length === 0) {
+            list.innerHTML = '<div class="muted small">За выбранный день записей пока нет. Добавьте продукт или блюдо справа.</div>';
+            return;
+        }
+
+        const mealNames = { BREAKFAST: 'Завтрак', LUNCH: 'Обед', DINNER: 'Ужин', SNACK: 'Перекус' };
+        list.innerHTML = state.diary.map((e) => `
+            <div class="item-row">
+                <div>
+                    <div><strong>${escapeHtml(e.itemName)}</strong> <span class="pill">${mealNames[e.mealType] || e.mealType}</span></div>
+                    <div class="item-row__meta">${e.timeHhMm} • ${e.weightGrams} г • ${e.calories} ккал (Б ${e.protein} / Ж ${e.fat} / У ${e.carbs})</div>
+                </div>
+                <div class="item-row__actions">
+                    <button type="button" class="btn btn--outline btn--sm" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изм.</button>
+                    <button type="button" class="btn btn--danger btn--sm" data-del-diary="${e.id}">Удалить</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function renderWaterLogs() {
+        const total = state.waterLogs.reduce((s, w) => s + w.amountMl, 0);
+        const target = state.user.waterTargetMl || 2250;
+        $('waterSummaryLabel').textContent = `${total} / ${target} мл`;
+        $('waterBar').style.width = `${Math.min(100, (total / Math.max(1, target)) * 100)}%`;
+
+        const list = $('waterLogsList');
+        list.innerHTML = state.waterLogs.slice(0, 6).map((w) => `
+            <div class="item-row">
+                <span class="small">${w.timeHhMm} — <strong>+${w.amountMl} мл</strong></span>
+                <button type="button" class="btn btn--danger btn--sm" data-del-water="${w.id}">Удалить</button>
+            </div>
+        `).join('');
+    }
+
+    function renderMeasurements() {
+        const list = $('measurementsList');
+        if (state.measurements.length === 0) {
+            list.innerHTML = '<div class="muted small">Замеров пока нет.</div>';
+            return;
+        }
+        list.innerHTML = state.measurements.slice(0, 6).map((m) => `
+            <div class="item-row">
+                <span class="small">${m.dateIso} • Вес: <strong>${m.weightKg} кг</strong>${m.waistCm ? ` • Талия ${m.waistCm} см` : ''}</span>
+                <button type="button" class="btn btn--danger btn--sm" data-del-meas="${m.id}">Удалить</button>
+            </div>
+        `).join('');
+    }
+
+    function renderCatalogSelectors() {
+        const type = $('diaryTypeSelect').value;
+        const itemSel = $('diaryItemSelect');
+        if (type === 'PRODUCT') {
+            itemSel.innerHTML = state.products.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${p.caloriesPer100g} ккал/100г)</option>`).join('');
+        } else {
+            itemSel.innerHTML = state.recipes.map((r) => `<option value="${r.id}">${escapeHtml(r.name)} (${r.caloriesPer100g} ккал/100г)</option>`).join('');
+        }
+
+        const prodCats = state.categories.filter((c) => c.type === 'PRODUCT');
+        const recCats = state.categories.filter((c) => c.type === 'RECIPE');
+        $('productCategoryFilter').innerHTML = `<option value="">Все категории продуктов</option>` +
+            prodCats.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+        $('recCatSelect').innerHTML = recCats.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+        $('admProdCat').innerHTML = prodCats.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+    }
+
+    function renderProductsTable() {
+        const query = ($('productSearchInput').value || '').trim().toLowerCase();
+        const catId = $('productCategoryFilter').value;
+        const filtered = state.products.filter((p) =>
+            (!catId || String(p.categoryId) === catId) &&
+            (!query || p.name.toLowerCase().includes(query))
+        );
+        $('productsTableBody').innerHTML = filtered.map((p) => `
+            <tr>
+                <td><strong>${escapeHtml(p.name)}</strong></td>
+                <td>${escapeHtml(p.categoryName || '')}</td>
+                <td>${p.caloriesPer100g}</td>
+                <td>${p.proteinPer100g} / ${p.fatPer100g} / ${p.carbsPer100g}</td>
+                <td>${p.defaultServingG} г</td>
+            </tr>
+        `).join('') || '<tr><td colspan="5" class="muted">Ничего не найдено</td></tr>';
+    }
+
+    function renderRecipes() {
+        const favOnly = $('onlyFavFilter').checked;
+        const list = state.recipes.filter((r) => !favOnly || r.isFavorite);
+        $('recipesList').innerHTML = list.map((r) => `
+            <div class="item-row">
+                <div>
+                    <div>
+                        <strong>${escapeHtml(r.name)}</strong>
+                        <span class="pill">${escapeHtml(r.categoryName || 'Блюдо')}</span>
+                        ${r.isSystem ? '<span class="pill">Системный</span>' : ''}
+                    </div>
+                    <div class="item-row__meta">
+                        Масса: ${r.totalWeightG} г • Итого: ${r.totalCalories} ккал (Б ${r.totalProtein} / Ж ${r.totalFat} / У ${r.totalCarbs}) • 1 порция: ${r.caloriesPerServing} ккал
+                    </div>
+                </div>
+                <div class="item-row__actions">
+                    <button type="button" class="btn btn--outline btn--sm" data-fav-recipe="${r.id}">${r.isFavorite ? '★ В избр.' : '☆ Избр.'}</button>
+                    ${(!r.isSystem || state.user.role === 'ADMIN') ? `<button type="button" class="btn btn--danger btn--sm" data-del-recipe="${r.id}">Удалить</button>` : ''}
+                </div>
+            </div>
+        `).join('') || '<div class="muted small">Рецепты не найдены.</div>';
+    }
+
+    function renderBuilderRows() {
+        const wrap = $('builderIngredientsWrap');
+        wrap.innerHTML = state.builderRows.map((row, idx) => `
+            <div class="builder-ing-row">
+                <select data-ing-idx="${idx}" class="builder-prod-select">
+                    ${state.products.map((p) => `<option value="${p.id}" ${p.id === row.productId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+                </select>
+                <input type="number" min="1" max="5000" step="1" value="${row.weightGrams}" data-ing-grams="${idx}">
+                <button type="button" class="btn btn--danger btn--sm" data-ing-remove="${idx}">×</button>
+            </div>
+        `).join('');
+        updateBuilderPreview();
+    }
+
+    function updateBuilderPreview() {
+        let totalW = 0;
+        let totalCal = 0;
+        state.builderRows.forEach((row) => {
+            const p = state.products.find((item) => item.id === Number(row.productId));
+            const g = Number(row.weightGrams) || 0;
+            if (p && g > 0) {
+                totalW += g;
+                totalCal += (p.caloriesPer100g * g) / 100;
+            }
+        });
+        $('builderPreviewBox').textContent = `Предрасчёт: ${totalCal.toFixed(1)} ккал • ${totalW.toFixed(0)} г`;
+    }
+
+    function renderProfileForm() {
+        const u = state.user;
+        $('profName').value = u.fullName;
+        $('profGender').value = u.gender;
+        $('profBirth').value = u.birthDateIso;
+        $('profHeight').value = u.heightCm;
+        $('profWeight').value = u.weightKg;
+        $('profTargetWeight').value = u.targetWeightKg;
+        $('profGoal').value = u.goal;
+        $('profActivity').value = u.activityLevel;
+        $('targetsSummaryBox').textContent =
+            `${u.dailyCaloriesTarget} ккал/день • Б ${u.proteinTargetG} г • Ж ${u.fatTargetG} г • У ${u.carbsTargetG} г • Вода ${u.waterTargetMl} мл`;
+    }
+
+    async function refreshBmi() {
+        const bmi = await apiFetch('/api/profile/bmi');
+        $('bmiValueLabel').textContent = bmi.bmi;
+        $('bmiCategoryLabel').textContent = bmi.categoryTitle;
+        $('bmiAdviceLabel').textContent = bmi.advice;
+        $('bmiRangeLabel').textContent = `Норма веса для вашего роста: ${bmi.minIdealWeightKg} – ${bmi.maxIdealWeightKg} кг`;
+    }
+
+    async function refreshAdminUsers() {
+        const users = await apiFetch('/api/admin/users');
+        $('adminUsersBody').innerHTML = users.map((u) => `
+            <tr>
+                <td>${u.id}</td>
+                <td><strong>${escapeHtml(u.fullName)}</strong><br><span class="small muted">${escapeHtml(u.email)}</span></td>
+                <td>${u.role}</td>
+                <td>${u.isActive ? 'Активен' : 'Заблокирован'}</td>
+                <td>
+                    ${u.id !== state.user.id ? `
+                        <button type="button" class="btn btn--outline btn--sm" data-toggle-role="${u.id}" data-cur-role="${u.role}" data-cur-active="${u.isActive}">Сменить роль</button>
+                        <button type="button" class="btn btn--danger btn--sm" data-toggle-block="${u.id}" data-cur-role="${u.role}" data-cur-active="${u.isActive}">${u.isActive ? 'Блок.' : 'Разблок.'}</button>
+                    ` : '<span class="small muted">Вы</span>'}
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    async function downloadReport(format) {
+        const from = $('repFromInput').value;
+        const to = $('repToInput').value;
+        if (!from || !to || from > to) {
+            showToast('Укажите корректный интервал дат отчёта', true);
+            return;
+        }
+        try {
+            const res = await fetch(`/api/reports/export?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&format=${format}`, {
+                headers: { Authorization: `Bearer ${state.token}` }
+            });
+            if (!res.ok) throw new Error('Не удалось сформировать отчёт на сервере');
+            const blob = await res.blob();
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `calorie_report_${from}_${to}.${format}`;
+            link.click();
+            URL.revokeObjectURL(link.href);
+            showToast(`Отчёт .${format} загружен`);
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    // --- Обработчики событий ---
+    function bindEvents() {
+        $('themeToggleBtn').addEventListener('click', () => {
+            const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+        });
+
+        $('tabLoginBtn').addEventListener('click', () => setAuthMode('login'));
+        $('tabRegisterBtn').addEventListener('click', () => setAuthMode('register'));
+        $('authForm').addEventListener('submit', handleAuthSubmit);
+        $('logoutBtn').addEventListener('click', () => logout(true));
+
+        $('demoUserBtn').addEventListener('click', () => {
+            setAuthMode('login');
+            $('authEmail').value = 'm.zonin@mail.ru';
+            $('authPassword').value = 'User123';
+            $('authForm').requestSubmit();
+        });
+        $('demoAdminBtn').addEventListener('click', () => {
+            setAuthMode('login');
+            $('authEmail').value = 'admin@caloriecalc.ru';
+            $('authPassword').value = 'Admin123';
+            $('authForm').requestSubmit();
+        });
+
+        $('mainNav').addEventListener('click', (e) => {
+            const btn = e.target.closest('.nav-tab');
+            if (!btn) return;
+            const target = btn.getAttribute('data-tab');
+            document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t === btn));
+            document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${target}`));
+        });
+
+        $('diaryDateInput').addEventListener('change', () => refreshDayLogs().catch((e) => showToast(e.message, true)));
+        $('diaryTypeSelect').addEventListener('change', renderCatalogSelectors);
+
+        $('addDiaryForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const itemType = $('diaryTypeSelect').value;
+            const selectedId = Number($('diaryItemSelect').value);
+            const weightGrams = Number($('diaryWeightInput').value);
+            const timeHhMm = $('diaryTimeInput').value;
+            if (!selectedId || weightGrams < 1 || weightGrams > 5000) {
+                showToast('Выберите позицию и массу от 1 до 5000 г', true);
+                return;
+            }
+            try {
+                await apiFetch('/api/diary', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        dateIso: $('diaryDateInput').value || todayIso(),
+                        timeHhMm,
+                        mealType: $('diaryMealSelect').value,
+                        itemType,
+                        productId: itemType === 'PRODUCT' ? selectedId : null,
+                        recipeId: itemType === 'RECIPE' ? selectedId : null,
+                        weightGrams
+                    })
+                });
+                await refreshDayLogs();
+                showToast('Запись добавлена в дневник');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+
+        $('diaryEntriesList').addEventListener('click', async (e) => {
+            const delBtn = e.target.closest('[data-del-diary]');
+            if (delBtn) {
+                try {
+                    await apiFetch(`/api/diary/${delBtn.getAttribute('data-del-diary')}`, { method: 'DELETE' });
+                    await refreshDayLogs();
+                    showToast('Запись удалена');
+                } catch (err) { showToast(err.message, true); }
+                return;
+            }
+            const editBtn = e.target.closest('[data-edit-diary]');
+            if (editBtn) {
+                const raw = prompt('Новая масса порции (1–5000 г):', editBtn.getAttribute('data-weight'));
+                if (!raw) return;
+                const w = Number(raw.replace(',', '.'));
+                if (!Number.isFinite(w) || w < 1 || w > 5000) {
+                    showToast('Масса должна быть от 1 до 5000 г', true);
+                    return;
+                }
+                try {
+                    await apiFetch(`/api/diary/${editBtn.getAttribute('data-edit-diary')}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ weightGrams: w })
+                    });
+                    await refreshDayLogs();
+                    showToast('Масса порции обновлена');
+                } catch (err) { showToast(err.message, true); }
+            }
+        });
+
+        const addWater = async (amountMl) => {
+            try {
+                await apiFetch('/api/tracking/water', {
+                    method: 'POST',
+                    body: JSON.stringify({ dateIso: $('diaryDateInput').value || todayIso(), amountMl })
+                });
+                await refreshDayLogs();
+            } catch (err) { showToast(err.message, true); }
+        };
+        $('addWater250Btn').addEventListener('click', () => addWater(250));
+        $('addWater500Btn').addEventListener('click', () => addWater(500));
+
+        $('waterLogsList').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-del-water]');
+            if (!btn) return;
+            try {
+                await apiFetch(`/api/tracking/water/${btn.getAttribute('data-del-water')}`, { method: 'DELETE' });
+                await refreshDayLogs();
+                showToast('Запись воды удалена');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('addMeasurementForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const weightKg = Number($('measWeightInput').value);
+            const waistRaw = $('measWaistInput').value.trim();
+            if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 300) {
+                showToast('Укажите корректный вес (30–300 кг)', true);
+                return;
+            }
+            try {
+                await apiFetch('/api/tracking/measurements', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        dateIso: $('diaryDateInput').value || todayIso(),
+                        weightKg,
+                        waistCm: waistRaw ? Number(waistRaw) : null
+                    })
+                });
+                $('measWeightInput').value = '';
+                $('measWaistInput').value = '';
+                await refreshAllData();
+                showToast('Замер сохранён в PostgreSQL');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('measurementsList').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-del-meas]');
+            if (!btn) return;
+            try {
+                await apiFetch(`/api/tracking/measurements/${btn.getAttribute('data-del-meas')}`, { method: 'DELETE' });
+                await refreshAllData();
+                showToast('Замер удалён');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('productSearchInput').addEventListener('input', renderProductsTable);
+        $('productCategoryFilter').addEventListener('change', renderProductsTable);
+        $('onlyFavFilter').addEventListener('change', renderRecipes);
+
+        $('recipesList').addEventListener('click', async (e) => {
+            const favBtn = e.target.closest('[data-fav-recipe]');
+            if (favBtn) {
+                try {
+                    await apiFetch(`/api/recipes/${favBtn.getAttribute('data-fav-recipe')}/favorite`, { method: 'PATCH' });
+                    await refreshAllData();
+                } catch (err) { showToast(err.message, true); }
+                return;
+            }
+            const delBtn = e.target.closest('[data-del-recipe]');
+            if (delBtn) {
+                try {
+                    await apiFetch(`/api/recipes/${delBtn.getAttribute('data-del-recipe')}`, { method: 'DELETE' });
+                    await refreshAllData();
+                    showToast('Рецепт удалён');
+                } catch (err) { showToast(err.message, true); }
+            }
+        });
+
+        $('addBuilderIngBtn').addEventListener('click', () => {
+            if (state.products.length === 0) return;
+            state.builderRows.push({ productId: state.products[0].id, weightGrams: 100 });
+            renderBuilderRows();
+        });
+
+        $('builderIngredientsWrap').addEventListener('change', (e) => {
+            const sel = e.target.closest('.builder-prod-select');
+            if (sel) {
+                state.builderRows[Number(sel.getAttribute('data-ing-idx'))].productId = Number(sel.value);
+                updateBuilderPreview();
+            }
+        });
+        $('builderIngredientsWrap').addEventListener('input', (e) => {
+            const inp = e.target.closest('[data-ing-grams]');
+            if (inp) {
+                state.builderRows[Number(inp.getAttribute('data-ing-grams'))].weightGrams = Number(inp.value);
+                updateBuilderPreview();
+            }
+        });
+        $('builderIngredientsWrap').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-ing-remove]');
+            if (btn && state.builderRows.length > 1) {
+                state.builderRows.splice(Number(btn.getAttribute('data-ing-remove')), 1);
+                renderBuilderRows();
+            }
+        });
+
+        $('recipeBuilderForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = $('recNameInput').value.trim();
+            if (name.length < 2) {
+                showToast('Введите название блюда (минимум 2 символа)', true);
+                return;
+            }
+            try {
+                await apiFetch('/api/recipes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name,
+                        description: $('recDescInput').value.trim(),
+                        categoryId: Number($('recCatSelect').value),
+                        servingsCount: Number($('recServingsInput').value) || 1,
+                        cookingTimeMin: Number($('recTimeInput').value) || 15,
+                        ingredients: state.builderRows.map((r) => ({
+                            productId: Number(r.productId),
+                            weightGrams: Number(r.weightGrams)
+                        }))
+                    })
+                });
+                $('recNameInput').value = '';
+                $('recDescInput').value = '';
+                await refreshAllData();
+                showToast('Блюдо создано, КБЖУ рассчитаны автоматически');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('profileForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const heightCm = Number($('profHeight').value);
+            const weightKg = Number($('profWeight').value);
+            const targetWeightKg = Number($('profTargetWeight').value);
+            if ($('profName').value.trim().length < 2 || heightCm < 100 || heightCm > 250 || weightKg < 30 || weightKg > 300) {
+                showToast('Проверьте имя, рост (100–250 см) и вес (30–300 кг)', true);
+                return;
+            }
+            try {
+                await apiFetch('/api/profile/me', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        fullName: $('profName').value.trim(),
+                        gender: $('profGender').value,
+                        birthDateIso: $('profBirth').value,
+                        heightCm,
+                        weightKg,
+                        targetWeightKg,
+                        goal: $('profGoal').value,
+                        activityLevel: $('profActivity').value,
+                        recalculateTargets: $('profRecalcCheck').checked
+                    })
+                });
+                await refreshAllData();
+                showToast('Профиль и суточные нормы обновлены');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('downloadXlsxBtn').addEventListener('click', () => downloadReport('xlsx'));
+        $('downloadPdfBtn').addEventListener('click', () => downloadReport('pdf'));
+        $('sendEmailBtn').addEventListener('click', async () => {
+            try {
+                const date = $('emailDateInput').value || todayIso();
+                const res = await apiFetch(`/api/notifications/send-digest?date=${encodeURIComponent(date)}`, { method: 'POST' });
+                const box = $('emailStatusBox');
+                box.textContent = `${res.deliveryMode}: ${res.message} (${res.recipientEmail})`;
+                box.classList.remove('hidden');
+                showToast(res.message);
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('adminUsersBody').addEventListener('click', async (e) => {
+            const roleBtn = e.target.closest('[data-toggle-role]');
+            const blockBtn = e.target.closest('[data-toggle-block]');
+            const btn = roleBtn || blockBtn;
+            if (!btn) return;
+            const id = btn.getAttribute(roleBtn ? 'data-toggle-role' : 'data-toggle-block');
+            const curRole = btn.getAttribute('data-cur-role');
+            const curActive = btn.getAttribute('data-cur-active') === 'true';
+            const nextRole = roleBtn ? (curRole === 'ADMIN' ? 'USER' : 'ADMIN') : curRole;
+            const nextActive = blockBtn ? !curActive : curActive;
+            try {
+                await apiFetch(`/api/admin/users/${id}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ role: nextRole, isActive: nextActive })
+                });
+                await refreshAdminUsers();
+                showToast('Данные пользователя обновлены');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('adminProductForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = $('admProdName').value.trim();
+            if (name.length < 2) {
+                showToast('Введите название продукта (от 2 символов)', true);
+                return;
+            }
+            try {
+                await apiFetch('/api/admin/products', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name,
+                        categoryId: Number($('admProdCat').value),
+                        caloriesPer100g: Number($('admProdCal').value),
+                        proteinPer100g: Number($('admProdProt').value),
+                        fatPer100g: Number($('admProdFat').value),
+                        carbsPer100g: Number($('admProdCarbs').value),
+                        fiberPer100g: 0.0,
+                        defaultServingG: Number($('admProdServing').value) || 100
+                    })
+                });
+                $('admProdName').value = '';
+                await refreshAllData();
+                showToast('Продукт добавлен в справочник PostgreSQL');
+            } catch (err) { showToast(err.message, true); }
+        });
+    }
+
+    async function bootstrap() {
+        bindEvents();
+        if (state.token) {
+            try {
+                state.user = await apiFetch('/api/profile/me');
+                await enterApp();
+                return;
+            } catch (_) {
+                logout(false);
+            }
+        }
+    }
+
+    bootstrap();
+})();

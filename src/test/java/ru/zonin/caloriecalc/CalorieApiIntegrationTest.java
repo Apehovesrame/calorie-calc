@@ -54,6 +54,13 @@ class CalorieApiIntegrationTest {
 
         mockMvc.perform(get("/swagger-ui/index.html"))
             .andExpect(status().isOk());
+
+        mockMvc.perform(get("/index.html"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("CalorieCalc Web")));
+
+        mockMvc.perform(get("/css/styles.css")).andExpect(status().isOk());
+        mockMvc.perform(get("/js/app.js")).andExpect(status().isOk());
     }
 
     @Test
@@ -106,14 +113,35 @@ class CalorieApiIntegrationTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.calories").value(352.0));
 
-        mockMvc.perform(post("/api/tracking/water")
+        MvcResult waterResult = mockMvc.perform(post("/api/tracking/water")
                 .header("Authorization", "Bearer " + userToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"dateIso":"%s","amountMl":300}
                     """.formatted(today)))
             .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.amountMl").value(300));
+            .andExpect(jsonPath("$.amountMl").value(300))
+            .andReturn();
+
+        Long waterId = objectMapper.readTree(waterResult.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(delete("/api/tracking/water/{id}", waterId)
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isNoContent());
+
+        MvcResult measResult = mockMvc.perform(post("/api/tracking/measurements")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","weightKg":78.1,"waistCm":81.0}
+                    """.formatted(today)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.weightKg").value(78.1))
+            .andReturn();
+
+        Long measId = objectMapper.readTree(measResult.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(delete("/api/tracking/measurements/{id}", measId)
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isNoContent());
     }
 
     @Test

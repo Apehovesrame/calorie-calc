@@ -2,9 +2,7 @@
 ## Описание предметной области
 
 **Сервис расчета калорийности блюд** — курсовой проект по дисциплине «Разработка корпоративных приложений».  
-Система представляет собой клиент-серверное приложение: мобильный клиент на Kotlin (Android) и серверная часть на Java / Spring.
-
-> В задании используется формулировка «веб-приложение», однако клиентская часть реализована как мобильное приложение на Kotlin, которое взаимодействует с сервером по REST API.
+Система включает серверную часть на Java / Spring Boot (PostgreSQL + REST API + Swagger UI), **адаптивный веб-интерфейс** на `http://localhost:8080/` и связанный **мобильный клиент на Kotlin (Android)**, работающие с одной базой данных.
 
 ### Назначение
 Приложение автоматизирует учёт питания, расчёт калорийности и пищевой ценности блюд. Пользователь создаёт собственные рецепты на основе справочника ингредиентов, получает автоматический расчёт КБЖУ, ведёт дневник питания и отслеживает дневную норму калорий.
@@ -35,7 +33,9 @@
 
 ### Архитектура и технологии
 - **Backend:** Java, Spring Boot, Spring MVC, Spring Data JPA, Spring Security, Bean Validation.
-- **Frontend:** Kotlin, Android SDK, Retrofit / OkHttp, Coroutines / Flow, Jetpack Compose.
+- **Frontend (Web + Mobile):**
+  - Адаптивный веб-клиент (HTML5, CSS Grid/Flexbox, Vanilla JS + Fetch API, светлая/тёмная тема, клиентская валидация) на `http://localhost:8080/`.
+  - Мобильный клиент на Kotlin (Android SDK, Jetpack Compose, Retrofit / OkHttp, Room).
 - **База данных:** PostgreSQL.
 - **Взаимодействие:** REST API, обмен данными в формате JSON.
 - **Отчёты:** Apache POI (Excel), iText / OpenPDF (PDF).
@@ -46,8 +46,10 @@
 ### Запуск локально (PostgreSQL + pgAdmin 4 + Swagger UI)
 1. В **pgAdmin 4** выполните скрипт [sql/init_postgres.sql](sql/init_postgres.sql), чтобы создать базу `calorie_calc`.
 2. Скопируйте `src/main/resources/application-local.yml.example` в `src/main/resources/application-local.yml` и укажите ваш пароль от PostgreSQL (либо задайте переменную окружения `DB_PASSWORD`).
-3. Запустите сервер: `./mvnw spring-boot:run`
-4. Откройте интерактивную документацию Swagger UI: `http://localhost:8080/swagger-ui.html`
+3. Запустите сервер: `.\mvnw.cmd spring-boot:run`
+4. Откройте в браузере:
+   - **Веб-приложение:** `http://localhost:8080/`
+   - **Swagger UI:** `http://localhost:8080/swagger-ui.html`
    - Тестовые аккаунты (создаются автоматически при первом запуске):
      - `USER`: `m.zonin@mail.ru` / `User123`
      - `ADMIN`: `admin@caloriecalc.ru` / `Admin123`
