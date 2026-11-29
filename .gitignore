@@ -1,0 +1,18 @@
+# Coursework documents & local secrets
+*.pdf
+*.docx
+Текстовый документ.txt
+src/main/resources/application-local.yml
+
+# Maven / Build
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.log
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.DS_Store

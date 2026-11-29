@@ -1,0 +1,13 @@
+# Скопируйте этот файл в application-local.yml (он добавлен в .gitignore)
+# и укажите свой локальный пароль от PostgreSQL (pgAdmin 4) и опционально SMTP.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/calorie_calc
+    username: postgres
+    password: YOUR_POSTGRES_PASSWORD
+
+app:
+  mail:
+    enabled: false
+    from: noreply@caloriecalc.ru
