@@ -86,14 +86,15 @@
     <!-- ОСНОВНАЯ ПАНЕЛЬ ПОСЛЕ ВХОДА -->
     <section id="appSection" class="hidden">
         <nav id="mainNav" class="nav-tabs" aria-label="Разделы приложения">
-            <button type="button" class="nav-tab active" data-tab="diary">Дневник и замеры</button>
+            <button type="button" class="nav-tab active" data-tab="diary">Дневник и вода</button>
+            <button type="button" class="nav-tab" data-tab="measurements">Замеры тела</button>
             <button type="button" class="nav-tab" data-tab="catalog">Рецепты и продукты</button>
-            <button type="button" class="nav-tab" data-tab="profile">Профиль и ИМТ</button>
+            <button type="button" class="nav-tab" data-tab="profile">Профиль и нормы</button>
             <button type="button" class="nav-tab" data-tab="reports">Отчёты и E-mail</button>
             <button type="button" id="adminNavTab" class="nav-tab hidden" data-tab="admin">Кабинет администратора</button>
         </nav>
 
-        <!-- 1. ДНЕВНИК, ВОДА И ЗАМЕРЫ -->
+        <!-- 1. ДНЕВНИК И ВОДА -->
         <div id="tab-diary" class="tab-panel">
             <div class="grid-main">
                 <div class="stack">
@@ -191,21 +192,85 @@
                         </div>
                         <div id="waterLogsList" class="stack-xs mt-sm"></div>
                     </article>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. ЗАМЕРЫ ТЕЛА И ВЕС -->
+        <div id="tab-measurements" class="tab-panel hidden">
+            <div class="grid-main">
+                <div class="stack">
+                    <article class="card">
+                        <div class="card__head">
+                            <h2>Текущие замеры тела</h2>
+                            <span id="measLastDateBadge" class="pill">Нет замеров</span>
+                        </div>
+                        <div id="latestMetricsGrid" class="metrics-grid"></div>
+                    </article>
 
                     <article class="card">
-                        <h2>Замеры веса и тела</h2>
-                        <form id="addMeasurementForm" class="row-2" novalidate>
-                            <input id="measWeightInput" type="number" min="30" max="300" step="0.1" placeholder="Вес, кг" required>
-                            <input id="measWaistInput" type="number" min="40" max="200" step="0.5" placeholder="Талия, см (опц.)">
-                            <button type="submit" class="btn btn--primary span-2">Сохранить замер</button>
+                        <h2>История замеров тела и веса</h2>
+                        <div id="measurementsList" class="stack-sm"></div>
+                    </article>
+                </div>
+
+                <div class="stack">
+                    <article class="card">
+                        <h2>Записать замеры тела</h2>
+                        <p class="muted small">Укажите вес и при желании объёмы тела в сантиметрах (поля обхватов необязательны).</p>
+                        <form id="addMeasurementForm" class="stack-sm mt-sm" novalidate>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="measDateInput">Дата замера</label>
+                                    <input id="measDateInput" type="date" required>
+                                </div>
+                                <div class="field">
+                                    <label for="measWeightInput">Вес (кг)</label>
+                                    <input id="measWeightInput" type="number" min="30" max="300" step="0.1" placeholder="78.5" required>
+                                </div>
+                            </div>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="measShouldersInput">Плечи (см)</label>
+                                    <input id="measShouldersInput" type="number" min="40" max="200" step="0.5" placeholder="113">
+                                </div>
+                                <div class="field">
+                                    <label for="measChestInput">Грудь (см)</label>
+                                    <input id="measChestInput" type="number" min="40" max="200" step="0.5" placeholder="98">
+                                </div>
+                            </div>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="measArmsInput">Руки (см)</label>
+                                    <input id="measArmsInput" type="number" min="15" max="80" step="0.5" placeholder="32">
+                                </div>
+                                <div class="field">
+                                    <label for="measWaistInput">Талия (см)</label>
+                                    <input id="measWaistInput" type="number" min="40" max="200" step="0.5" placeholder="89">
+                                </div>
+                            </div>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="measAbdomenInput">Живот (см)</label>
+                                    <input id="measAbdomenInput" type="number" min="40" max="200" step="0.5" placeholder="94">
+                                </div>
+                                <div class="field">
+                                    <label for="measHipsInput">Бёдра (см)</label>
+                                    <input id="measHipsInput" type="number" min="40" max="200" step="0.5" placeholder="99">
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="measThighInput">Ноги / бедро (см)</label>
+                                <input id="measThighInput" type="number" min="25" max="120" step="0.5" placeholder="60">
+                            </div>
+                            <button type="submit" class="btn btn--primary btn--full">Сохранить замеры в PostgreSQL</button>
                         </form>
-                        <div id="measurementsList" class="stack-xs mt-sm"></div>
                     </article>
                 </div>
             </div>
         </div>
 
-        <!-- 2. СПРАВОЧНИК И КОНСТРУКТОР РЕЦЕПТОВ -->
+        <!-- 3. СПРАВОЧНИК И КОНСТРУКТОР РЕЦЕПТОВ -->
         <div id="tab-catalog" class="tab-panel hidden">
             <div class="grid-main">
                 <div class="stack">
@@ -275,7 +340,7 @@
                                 <button type="button" id="addBuilderIngBtn" class="btn btn--outline btn--sm">+ Ингредиент</button>
                             </div>
                             <div id="builderIngredientsWrap" class="stack-xs"></div>
-                            <div id="builderPreviewBox" class="pill-box">Итого: 0 ккал • 0 г</div>
+                            <div id="builderPreviewBox" class="pill-box">Предрасчёт: 0 ккал • 0 г</div>
                             <button type="submit" class="btn btn--primary btn--full">Сохранить блюдо в коллекцию</button>
                         </form>
                     </article>
@@ -283,90 +348,128 @@
             </div>
         </div>
 
-        <!-- 3. ПРОФИЛЬ И ИМТ -->
+        <!-- 4. ПРОФИЛЬ И СУТОЧНЫЕ НОРМЫ -->
         <div id="tab-profile" class="tab-panel hidden">
-            <div class="grid-main">
-                <article class="card">
-                    <h2>Антропометрия и цели профиля</h2>
-                    <form id="profileForm" class="stack-sm" novalidate>
-                        <div class="field">
-                            <label for="profName">Имя и фамилия</label>
-                            <input id="profName" type="text" required>
-                        </div>
-                        <div class="row-2">
-                            <div class="field">
-                                <label for="profGender">Пол</label>
-                                <select id="profGender">
-                                    <option value="MALE">Мужской</option>
-                                    <option value="FEMALE">Женский</option>
-                                </select>
-                            </div>
-                            <div class="field">
-                                <label for="profBirth">Дата рождения</label>
-                                <input id="profBirth" type="date" required>
-                            </div>
-                        </div>
-                        <div class="row-3">
-                            <div class="field">
-                                <label for="profHeight">Рост (см)</label>
-                                <input id="profHeight" type="number" min="100" max="250" required>
-                            </div>
-                            <div class="field">
-                                <label for="profWeight">Вес (кг)</label>
-                                <input id="profWeight" type="number" min="30" max="300" step="0.1" required>
-                            </div>
-                            <div class="field">
-                                <label for="profTargetWeight">Цель (кг)</label>
-                                <input id="profTargetWeight" type="number" min="30" max="300" step="0.1" required>
-                            </div>
-                        </div>
-                        <div class="row-2">
-                            <div class="field">
-                                <label for="profGoal">Цель</label>
-                                <select id="profGoal">
-                                    <option value="LOSE_WEIGHT">Похудеть</option>
-                                    <option value="MAINTAIN">Поддерживать форму</option>
-                                    <option value="GAIN_MUSCLE">Набрать массу</option>
-                                </select>
-                            </div>
-                            <div class="field">
-                                <label for="profActivity">Активность</label>
-                                <select id="profActivity">
-                                    <option value="SEDENTARY">Минимальная</option>
-                                    <option value="LIGHT">Лёгкая</option>
-                                    <option value="MODERATE">Умеренная</option>
-                                    <option value="ACTIVE">Высокая</option>
-                                    <option value="VERY_ACTIVE">Очень высокая</option>
-                                </select>
-                            </div>
-                        </div>
-                        <label class="checkbox-inline">
-                            <input id="profRecalcCheck" type="checkbox" checked> Автоматически пересчитать ККБЖУ (Миффлин — Сан Жеор)
-                        </label>
-                        <button type="submit" class="btn btn--primary">Сохранить профиль</button>
-                    </form>
+            <div class="stack">
+                <article class="card account-bar">
+                    <div>
+                        <strong id="accountHeaderName">—</strong>
+                        <div id="accountHeaderMeta" class="small muted">—</div>
+                    </div>
+                    <button id="toggleRenameBtn" type="button" class="btn btn--outline btn--sm">Изменить имя</button>
+                    <div id="renameRow" class="row-2 span-2 hidden" style="width:100%">
+                        <input id="profName" type="text" placeholder="Новое имя">
+                        <button id="saveRenameBtn" type="button" class="btn btn--primary btn--sm">Сохранить имя</button>
+                    </div>
                 </article>
 
-                <div class="stack">
+                <div class="grid-main">
                     <article class="card">
-                        <h2>Индекс массы тела (ИМТ)</h2>
-                        <div id="bmiResultCard" class="stack-xs">
-                            <div class="bmi-value" id="bmiValueLabel">—</div>
-                            <div id="bmiCategoryLabel" class="pill">—</div>
-                            <p id="bmiAdviceLabel" class="muted"></p>
-                            <p id="bmiRangeLabel" class="small muted"></p>
-                        </div>
+                        <h2>Параметры тела и цель (расчёт ККБЖУ)</h2>
+                        <p class="muted small">При регистрации запрашивается только учётная запись. Укажите рост, вес, дату рождения и цель — система автоматически рассчитает норму калорий, БЖУ, воды и ИМТ по формуле Миффлина — Сан Жеора.</p>
+                        <form id="profileForm" class="stack-sm mt-sm" novalidate>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="profGender">Пол</label>
+                                    <select id="profGender">
+                                        <option value="MALE">Мужской</option>
+                                        <option value="FEMALE">Женский</option>
+                                    </select>
+                                </div>
+                                <div class="field">
+                                    <label for="profBirth">Дата рождения</label>
+                                    <input id="profBirth" type="date" required>
+                                </div>
+                            </div>
+                            <div class="row-3">
+                                <div class="field">
+                                    <label for="profHeight">Рост (см)</label>
+                                    <input id="profHeight" type="number" min="100" max="250" required>
+                                </div>
+                                <div class="field">
+                                    <label for="profWeight">Вес (кг)</label>
+                                    <input id="profWeight" type="number" min="30" max="300" step="0.1" required>
+                                </div>
+                                <div class="field">
+                                    <label for="profTargetWeight">Цель (кг)</label>
+                                    <input id="profTargetWeight" type="number" min="30" max="300" step="0.1" required>
+                                </div>
+                            </div>
+                            <div class="row-2">
+                                <div class="field">
+                                    <label for="profGoal">Цель</label>
+                                    <select id="profGoal">
+                                        <option value="LOSE_WEIGHT">Похудеть</option>
+                                        <option value="MAINTAIN">Поддерживать форму</option>
+                                        <option value="GAIN_MUSCLE">Набрать массу</option>
+                                    </select>
+                                </div>
+                                <div class="field">
+                                    <label for="profActivity">Активность</label>
+                                    <select id="profActivity">
+                                        <option value="SEDENTARY">Минимальная</option>
+                                        <option value="LIGHT">Лёгкая</option>
+                                        <option value="MODERATE">Умеренная</option>
+                                        <option value="ACTIVE">Высокая</option>
+                                        <option value="VERY_ACTIVE">Очень высокая</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <label class="checkbox-inline">
+                                <input id="profRecalcCheck" type="checkbox" checked> Пересчитать ККБЖУ автоматически (Миффлин — Сан Жеор)
+                            </label>
+                            <button type="submit" class="btn btn--primary">Рассчитать и сохранить параметры</button>
+                        </form>
                     </article>
 
-                    <article class="card">
-                        <h2>Текущие суточные нормы</h2>
-                        <div id="targetsSummaryBox" class="pill-box"></div>
-                    </article>
+                    <div class="stack">
+                        <article class="card">
+                            <h2>Индекс массы тела (ИМТ)</h2>
+                            <div id="bmiResultCard" class="stack-xs">
+                                <div class="bmi-value" id="bmiValueLabel">—</div>
+                                <div id="bmiCategoryLabel" class="pill">—</div>
+                                <p id="bmiAdviceLabel" class="muted"></p>
+                                <p id="bmiRangeLabel" class="small muted"></p>
+                            </div>
+                        </article>
+
+                        <article class="card">
+                            <h2>Суточные нормы КБЖУ и воды</h2>
+                            <div id="targetsSummaryBox" class="pill-box"></div>
+                            <form id="manualTargetsForm" class="stack-xs mt-sm" novalidate>
+                                <div class="row-2">
+                                    <div class="field">
+                                        <label for="tgtCaloriesInput">Калории (ккал)</label>
+                                        <input id="tgtCaloriesInput" type="number" min="1000" max="6000" required>
+                                    </div>
+                                    <div class="field">
+                                        <label for="tgtWaterInput">Вода (мл)</label>
+                                        <input id="tgtWaterInput" type="number" min="1000" max="5000" step="50" required>
+                                    </div>
+                                </div>
+                                <div class="row-3">
+                                    <div class="field">
+                                        <label for="tgtProtPctInput">Белки %</label>
+                                        <input id="tgtProtPctInput" type="number" min="5" max="80" value="30" required>
+                                    </div>
+                                    <div class="field">
+                                        <label for="tgtFatPctInput">Жиры %</label>
+                                        <input id="tgtFatPctInput" type="number" min="5" max="80" value="30" required>
+                                    </div>
+                                    <div class="field">
+                                        <label for="tgtCarbPctInput">Углеводы %</label>
+                                        <input id="tgtCarbPctInput" type="number" min="5" max="80" value="40" required>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn--outline">Применить ручные нормы (Б+Ж+У = 100%)</button>
+                            </form>
+                        </article>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- 4. ОТЧЁТЫ EXCEL / PDF И E-MAIL -->
+        <!-- 5. ОТЧЁТЫ EXCEL / PDF И E-MAIL -->
         <div id="tab-reports" class="tab-panel hidden">
             <div class="grid-main">
                 <article class="card">
@@ -401,7 +504,7 @@
             </div>
         </div>
 
-        <!-- 5. КАБИНЕТ АДМИНИСТРАТОРА (ТОЛЬКО ROLE=ADMIN) -->
+        <!-- 6. КАБИНЕТ АДМИНИСТРАТОРА (ТОЛЬКО ROLE=ADMIN) -->
         <div id="tab-admin" class="tab-panel hidden">
             <div class="grid-main">
                 <article class="card">

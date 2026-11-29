@@ -3,6 +3,7 @@ package ru.zonin.caloriecalc.exception;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -77,6 +78,27 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleBadCredentials(BadCredentialsException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
             new ApiErrorResponse(Instant.now(), 401, "Ошибка авторизации", ex.getMessage(), Map.of())
+        );
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnreadableJson(HttpMessageNotReadableException ex) {
+        return ResponseEntity.badRequest().body(
+            new ApiErrorResponse(Instant.now(), 400, "Некорректный JSON-запрос", "Проверьте формат полей запроса", Map.of())
+        );
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex) {
+        ex.printStackTrace();
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
+            new ApiErrorResponse(
+                Instant.now(),
+                500,
+                "Внутренняя ошибка сервера",
+                ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName(),
+                Map.of()
+            )
         );
     }
 }

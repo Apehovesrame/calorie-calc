@@ -71,7 +71,29 @@ class CalorieApiIntegrationTest {
     void recipeBuilderDiaryAndBmiEndpointsWorkEndToEnd() throws Exception {
         String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
 
-        // Расчёт ИМТ
+        // Расчёт ИМТ, обновление профиля и получение рецептов/дневника/замеров
+        mockMvc.perform(get("/api/recipes")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/profile/me")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "fullName": "Максим",
+                      "gender": "MALE",
+                      "birthDateIso": "2003-02-05",
+                      "heightCm": 180,
+                      "weightKg": 70.0,
+                      "targetWeightKg": 60.0,
+                      "goal": "LOSE_WEIGHT",
+                      "activityLevel": "SEDENTARY",
+                      "recalculateTargets": true
+                    }
+                    """))
+            .andExpect(status().isOk());
+
         mockMvc.perform(get("/api/profile/bmi")
                 .header("Authorization", "Bearer " + userToken))
             .andExpect(status().isOk())

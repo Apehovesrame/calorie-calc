@@ -60,12 +60,14 @@ public class DiaryAndTrackingService {
 
     // --- Дневник питания ---
 
+    @Transactional(readOnly = true)
     public List<DiaryAndTrackingDtos.DiaryEntryDto> getDiaryByDate(Long userId, String dateIso) {
         validateDate(dateIso);
         return diaryRepository.findAllByUserIdAndDateIsoOrderByMealTypeAscTimeHhMmAscIdAsc(userId, dateIso)
             .stream().map(this::toDiaryDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<DiaryAndTrackingDtos.DailySummaryDto> getDailySummaries(Long userId, String fromIso, String toIso) {
         LocalDate from = validateDate(fromIso);
         LocalDate to = validateDate(toIso);
@@ -188,6 +190,7 @@ public class DiaryAndTrackingService {
 
     // --- Вода ---
 
+    @Transactional(readOnly = true)
     public List<DiaryAndTrackingDtos.WaterLogDto> getWaterLogs(Long userId, String dateIso) {
         validateDate(dateIso);
         return waterRepository.findAllByUserIdAndDateIsoOrderByIdDesc(userId, dateIso)
@@ -220,6 +223,7 @@ public class DiaryAndTrackingService {
 
     // --- Замеры тела ---
 
+    @Transactional(readOnly = true)
     public List<DiaryAndTrackingDtos.BodyMeasurementDto> getMeasurements(Long userId) {
         return measurementRepository.findAllByUserIdOrderByDateIsoDescIdDesc(userId)
             .stream().map(this::toMeasurementDto).toList();

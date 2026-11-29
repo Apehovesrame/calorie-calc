@@ -47,6 +47,7 @@ public class CatalogAndRecipeService {
 
     // --- Категории ---
 
+    @Transactional(readOnly = true)
     public List<CatalogDtos.CategoryDto> getCategories(CategoryType type) {
         List<CategoryEntity> list = (type == null)
             ? categoryRepository.findAll()
@@ -68,11 +69,13 @@ public class CatalogAndRecipeService {
 
     // --- Продукты ---
 
+    @Transactional(readOnly = true)
     public List<CatalogDtos.ProductDto> searchProducts(Long categoryId, String query) {
         return productRepository.searchProducts(categoryId, query == null ? "" : query.trim())
             .stream().map(this::toProductDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public CatalogDtos.ProductDto getProduct(Long id) {
         return toProductDto(findProduct(id));
     }
@@ -105,6 +108,7 @@ public class CatalogAndRecipeService {
 
     // --- Рецепты и конструктор блюд ---
 
+    @Transactional(readOnly = true)
     public List<CatalogDtos.RecipeDto> searchRecipes(
         Long userId,
         boolean isAdmin,
@@ -118,6 +122,7 @@ public class CatalogAndRecipeService {
         ).stream().map(this::toRecipeDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public CatalogDtos.RecipeDto getRecipe(Long userId, boolean isAdmin, Long recipeId) {
         RecipeEntity recipe = findRecipe(recipeId);
         if (!recipe.isSystemRecipe() && !recipe.getAuthor().getId().equals(userId) && !isAdmin) {

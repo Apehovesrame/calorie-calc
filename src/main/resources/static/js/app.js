@@ -43,7 +43,7 @@
                 const errJson = await res.json();
                 if (errJson && errJson.message) message = errJson.message;
             } catch (_) { /* ignore non-JSON */ }
-            if (res.status === 401 && url !== '/api/auth/login' && url !== '/api/auth/register') {
+            if (res.status === 401 && !url.startsWith('/api/auth/')) {
                 logout(false);
             }
             throw new Error(message);
@@ -51,7 +51,6 @@
         return contentType.includes('application/json') ? res.json() : res;
     }
 
-    // --- Клиентская валидация ---
     function validateEmail(email) {
         return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
     }
@@ -135,6 +134,7 @@
         $('adminNavTab').classList.toggle('hidden', state.user.role !== 'ADMIN');
 
         if (!$('diaryDateInput').value) $('diaryDateInput').value = todayIso();
+        if (!$('measDateInput').value) $('measDateInput').value = todayIso();
         if (!$('repToInput').value) $('repToInput').value = todayIso();
         if (!$('repFromInput').value) $('repFromInput').value = daysAgoIso(7);
         if (!$('emailDateInput').value) $('emailDateInput').value = todayIso();
@@ -248,17 +248,54 @@
     }
 
     function renderMeasurements() {
-        const list = $('measurementsList');
-        if (state.measurements.length === 0) {
-            list.innerHTML = '<div class="muted small">Замеров пока нет.</div>';
-            return;
+        const latest = state.measurements[0] || null;
+        $('measLastDateBadge').textContent = latest ? `Последний: ${latest.dateIso}` : 'Нет замеров';
+        if (state.user && !$('measWeightInput').value) {
+            $('measWeightInput').placeholder = String(state.user.weightKg);
         }
-        list.innerHTML = state.measurements.slice(0, 6).map((m) => `
-            <div class="item-row">
-                <span class="small">${m.dateIso} • Вес: <strong>${m.weightKg} кг</strong>${m.waistCm ? ` • Талия ${m.waistCm} см` : ''}</span>
-                <button type="button" class="btn btn--danger btn--sm" data-del-meas="${m.id}">Удалить</button>
+
+        const fields = [
+            { label: 'Вес', val: latest ? latest.weightKg : state.user?.weightKg, unit: 'кг' },
+            { label: 'Плечи', val: latest?.shouldersCm, unit: 'см' },
+            { label: 'Грудь', val: latest?.chestCm, unit: 'см' },
+            { label: 'Руки', val: latest?.armsCm, unit: 'см' },
+            { label: 'Талия', val: latest?.waistCm, unit: 'см' },
+            { label: 'Живот', val: latest?.abdomenCm, unit: 'см' },
+            { label: 'Бёдра', val: latest?.hipsCm, unit: 'см' },
+            { label: 'Ноги', val: latest?.thighCm, unit: 'см' }
+        ];
+        $('latestMetricsGrid').innerHTML = fields.map((f) => `
+            <div class="metric-tile">
+                <div class="metric-tile__label">${f.label}</div>
+                <div class="metric-tile__value">${f.val != null ? `${f.val} ${f.unit}` : '—'}</div>
             </div>
         `).join('');
+
+        const list = $('measurementsList');
+        if (state.measurements.length === 0) {
+            list.innerHTML = '<div class="muted small">Замеров пока нет. Заполните форму справа, чтобы отслеживать динамику веса и обхватов.</div>';
+            return;
+        }
+        list.innerHTML = state.measurements.map((m) => {
+            const parts = [
+                m.shouldersCm != null ? `Плечи ${m.shouldersCm}` : null,
+                m.chestCm != null ? `Грудь ${m.chestCm}` : null,
+                m.armsCm != null ? `Руки ${m.armsCm}` : null,
+                m.waistCm != null ? `Талия ${m.waistCm}` : null,
+                m.abdomenCm != null ? `Живот ${m.abdomenCm}` : null,
+                m.hipsCm != null ? `Бёдра ${m.hipsCm}` : null,
+                m.thighCm != null ? `Ноги ${m.thighCm}` : null
+            ].filter(Boolean).join(' • ');
+            return `
+                <div class="item-row">
+                    <div>
+                        <div><strong>${m.dateIso} • Вес: ${m.weightKg} кг</strong></div>
+                        ${parts ? `<div class="item-row__meta">${parts} (см)</div>` : '<div class="item-row__meta">Только вес</div>'}
+                    </div>
+                    <button type="button" class="btn btn--danger btn--sm" data-del-meas="${m.id}">Удалить</button>
+                </div>
+            `;
+        }).join('');
     }
 
     function renderCatalogSelectors() {
@@ -349,6 +386,8 @@
 
     function renderProfileForm() {
         const u = state.user;
+        $('accountHeaderName').textContent = u.fullName;
+        $('accountHeaderMeta').textContent = `${u.email} • Роль: ${u.role}`;
         $('profName').value = u.fullName;
         $('profGender').value = u.gender;
         $('profBirth').value = u.birthDateIso;
@@ -357,8 +396,11 @@
         $('profTargetWeight').value = u.targetWeightKg;
         $('profGoal').value = u.goal;
         $('profActivity').value = u.activityLevel;
+
         $('targetsSummaryBox').textContent =
             `${u.dailyCaloriesTarget} ккал/день • Б ${u.proteinTargetG} г • Ж ${u.fatTargetG} г • У ${u.carbsTargetG} г • Вода ${u.waterTargetMl} мл`;
+        $('tgtCaloriesInput').value = u.dailyCaloriesTarget;
+        $('tgtWaterInput').value = u.waterTargetMl;
     }
 
     async function refreshBmi() {
@@ -411,6 +453,13 @@
         }
     }
 
+    function optNumber(id) {
+        const raw = $(id).value.trim();
+        if (!raw) return null;
+        const num = Number(raw.replace(',', '.'));
+        return Number.isFinite(num) ? num : null;
+    }
+
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;')
@@ -419,7 +468,6 @@
             .replace(/"/g, '&quot;');
     }
 
-    // --- Обработчики событий ---
     function bindEvents() {
         $('themeToggleBtn').addEventListener('click', () => {
             const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -548,8 +596,8 @@
 
         $('addMeasurementForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            const weightKg = Number($('measWeightInput').value);
-            const waistRaw = $('measWaistInput').value.trim();
+            const dateIso = $('measDateInput').value || todayIso();
+            const weightKg = Number($('measWeightInput').value.replace(',', '.'));
             if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 300) {
                 showToast('Укажите корректный вес (30–300 кг)', true);
                 return;
@@ -558,15 +606,24 @@
                 await apiFetch('/api/tracking/measurements', {
                     method: 'POST',
                     body: JSON.stringify({
-                        dateIso: $('diaryDateInput').value || todayIso(),
+                        dateIso,
                         weightKg,
-                        waistCm: waistRaw ? Number(waistRaw) : null
+                        shouldersCm: optNumber('measShouldersInput'),
+                        chestCm: optNumber('measChestInput'),
+                        armsCm: optNumber('measArmsInput'),
+                        waistCm: optNumber('measWaistInput'),
+                        abdomenCm: optNumber('measAbdomenInput'),
+                        hipsCm: optNumber('measHipsInput'),
+                        thighCm: optNumber('measThighInput')
                     })
                 });
-                $('measWeightInput').value = '';
-                $('measWaistInput').value = '';
+                [
+                    'measWeightInput', 'measShouldersInput', 'measChestInput',
+                    'measArmsInput', 'measWaistInput', 'measAbdomenInput',
+                    'measHipsInput', 'measThighInput'
+                ].forEach((id) => { $(id).value = ''; });
                 await refreshAllData();
-                showToast('Замер сохранён в PostgreSQL');
+                showToast('Замеры тела и вес сохранены в PostgreSQL');
             } catch (err) { showToast(err.message, true); }
         });
 
@@ -660,20 +717,34 @@
             } catch (err) { showToast(err.message, true); }
         });
 
-        $('profileForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
+        $('toggleRenameBtn').addEventListener('click', () => {
+            $('renameRow').classList.toggle('hidden');
+        });
+
+        $('saveRenameBtn').addEventListener('click', async () => {
+            const newName = $('profName').value.trim();
+            if (newName.length < 2) {
+                showToast('Имя должно содержать минимум 2 символа', true);
+                return;
+            }
+            await submitProfileUpdate(newName);
+            $('renameRow').classList.add('hidden');
+        });
+
+        async function submitProfileUpdate(fullNameOverride = null) {
             const heightCm = Number($('profHeight').value);
             const weightKg = Number($('profWeight').value);
             const targetWeightKg = Number($('profTargetWeight').value);
-            if ($('profName').value.trim().length < 2 || heightCm < 100 || heightCm > 250 || weightKg < 30 || weightKg > 300) {
-                showToast('Проверьте имя, рост (100–250 см) и вес (30–300 кг)', true);
+            const nameVal = (fullNameOverride || $('profName').value || state.user.fullName).trim();
+            if (nameVal.length < 2 || heightCm < 100 || heightCm > 250 || weightKg < 30 || weightKg > 300 || targetWeightKg < 30 || targetWeightKg > 300) {
+                showToast('Проверьте рост (100–250 см), вес и целевой вес (30–300 кг)', true);
                 return;
             }
             try {
                 await apiFetch('/api/profile/me', {
                     method: 'PUT',
                     body: JSON.stringify({
-                        fullName: $('profName').value.trim(),
+                        fullName: nameVal,
                         gender: $('profGender').value,
                         birthDateIso: $('profBirth').value,
                         heightCm,
@@ -685,7 +756,37 @@
                     })
                 });
                 await refreshAllData();
-                showToast('Профиль и суточные нормы обновлены');
+                showToast('Параметры тела и суточные нормы обновлены');
+            } catch (err) { showToast(err.message, true); }
+        }
+
+        $('profileForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            await submitProfileUpdate();
+        });
+
+        $('manualTargetsForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const dailyCaloriesTarget = Number($('tgtCaloriesInput').value);
+            const waterTargetMl = Number($('tgtWaterInput').value);
+            const proteinPct = Number($('tgtProtPctInput').value);
+            const fatPct = Number($('tgtFatPctInput').value);
+            const carbsPct = Number($('tgtCarbPctInput').value);
+            if (dailyCaloriesTarget < 1000 || dailyCaloriesTarget > 6000 || waterTargetMl < 1000 || waterTargetMl > 5000) {
+                showToast('Калории должны быть 1000–6000, вода 1000–5000 мл', true);
+                return;
+            }
+            if (proteinPct + fatPct + carbsPct !== 100) {
+                showToast(`Сумма процентов Б+Ж+У должна быть 100% (сейчас ${proteinPct + fatPct + carbsPct}%)`, true);
+                return;
+            }
+            try {
+                await apiFetch('/api/profile/targets', {
+                    method: 'PUT',
+                    body: JSON.stringify({ dailyCaloriesTarget, proteinPct, fatPct, carbsPct, waterTargetMl })
+                });
+                await refreshAllData();
+                showToast('Ручные нормы КБЖУ и воды применены');
             } catch (err) { showToast(err.message, true); }
         });
 

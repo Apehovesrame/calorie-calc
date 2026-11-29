@@ -94,6 +94,7 @@ public class AuthAndProfileService {
         return new AuthDtos.AuthResponse(token, toDto(saved));
     }
 
+    @Transactional(readOnly = true)
     public ProfileDtos.UserProfileDto getProfile(Long userId) {
         return toDto(findUser(userId));
     }
@@ -176,6 +177,7 @@ public class AuthAndProfileService {
         return toDto(userRepository.save(user));
     }
 
+    @Transactional(readOnly = true)
     public ProfileDtos.BmiResultDto calculateUserBmi(Long userId, Double weightOverride, Integer heightOverride) {
         UserEntity user = findUser(userId);
         double weight = (weightOverride != null) ? weightOverride : user.getWeightKg();
@@ -188,6 +190,7 @@ public class AuthAndProfileService {
 
     // --- Администрирование пользователей ---
 
+    @Transactional(readOnly = true)
     public List<ProfileDtos.UserProfileDto> getAllUsers() {
         return userRepository.findAll().stream().map(this::toDto).toList();
     }

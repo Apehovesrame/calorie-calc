@@ -18,6 +18,7 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.zonin.caloriecalc.domain.entity.DiaryEntryEntity;
 import ru.zonin.caloriecalc.domain.entity.UserEntity;
 import ru.zonin.caloriecalc.dto.DiaryAndTrackingDtos;
@@ -52,6 +53,7 @@ public class ReportService {
         this.authAndProfileService = authAndProfileService;
     }
 
+    @Transactional(readOnly = true)
     public byte[] generateExcelReport(Long userId, String fromIso, String toIso) {
         validatePeriod(fromIso, toIso);
         UserEntity user = authAndProfileService.findUser(userId);
@@ -134,6 +136,7 @@ public class ReportService {
         }
     }
 
+    @Transactional(readOnly = true)
     public byte[] generatePdfReport(Long userId, String fromIso, String toIso) {
         validatePeriod(fromIso, toIso);
         UserEntity user = authAndProfileService.findUser(userId);
