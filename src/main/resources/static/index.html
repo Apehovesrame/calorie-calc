@@ -96,8 +96,8 @@
 
         <!-- 1. ДНЕВНИК И ВОДА -->
         <div id="tab-diary" class="tab-panel">
-            <div class="grid-main">
-                <div class="stack">
+            <div class="stack">
+                <div class="grid-main">
                     <article class="card">
                         <div class="card__head">
                             <h2>Сводка питания за дату</h2>
@@ -133,66 +133,25 @@
 
                     <article class="card">
                         <div class="card__head">
-                            <h2>Приёмы пищи</h2>
-                            <span id="entriesCountBadge" class="pill">0 записей</span>
-                        </div>
-                        <div id="diaryEntriesList" class="stack-sm"></div>
-                    </article>
-                </div>
-
-                <div class="stack">
-                    <article class="card">
-                        <h2>Добавить в дневник</h2>
-                        <form id="addDiaryForm" class="stack-sm" novalidate>
-                            <div class="row-2">
-                                <div class="field">
-                                    <label for="diaryMealSelect">Приём пищи</label>
-                                    <select id="diaryMealSelect">
-                                        <option value="BREAKFAST">Завтрак</option>
-                                        <option value="LUNCH">Обед</option>
-                                        <option value="DINNER">Ужин</option>
-                                        <option value="SNACK">Перекус</option>
-                                    </select>
-                                </div>
-                                <div class="field">
-                                    <label for="diaryTypeSelect">Тип позиции</label>
-                                    <select id="diaryTypeSelect">
-                                        <option value="PRODUCT">Продукт</option>
-                                        <option value="RECIPE">Блюдо / рецепт</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="field">
-                                <label for="diaryItemSelect">Позиция из каталога</label>
-                                <select id="diaryItemSelect"></select>
-                            </div>
-                            <div class="row-2">
-                                <div class="field">
-                                    <label for="diaryWeightInput">Масса (г)</label>
-                                    <input id="diaryWeightInput" type="number" min="1" max="5000" step="1" value="150" required>
-                                </div>
-                                <div class="field">
-                                    <label for="diaryTimeInput">Время</label>
-                                    <input id="diaryTimeInput" type="time" value="12:30" required>
-                                </div>
-                            </div>
-                            <button type="submit" class="btn btn--primary btn--full">Добавить запись</button>
-                        </form>
-                    </article>
-
-                    <article class="card">
-                        <div class="card__head">
                             <h2>Водный баланс</h2>
                             <span id="waterSummaryLabel" class="pill">0 / 2250 мл</span>
                         </div>
                         <div class="progress"><div id="waterBar" class="progress__fill progress--w"></div></div>
-                        <div class="row-2 mt-sm">
-                            <button type="button" id="addWater250Btn" class="btn btn--outline">+250 мл</button>
-                            <button type="button" id="addWater500Btn" class="btn btn--outline">+500 мл</button>
+                        <div class="water-stepper">
+                            <button type="button" id="subWaterBtn" class="btn btn--outline" title="Убрать последнюю запись воды">−</button>
+                            <button type="button" id="addWater250Btn" class="btn btn--outline">+ 250 мл</button>
+                            <button type="button" id="addWater500Btn" class="btn btn--outline">+ 500 мл</button>
                         </div>
-                        <div id="waterLogsList" class="stack-xs mt-sm"></div>
                     </article>
                 </div>
+
+                <article class="card">
+                    <div class="card__head">
+                        <h2>Приёмы пищи</h2>
+                        <span id="entriesCountBadge" class="pill">0 позиций за день</span>
+                    </div>
+                    <div id="mealCardsGrid" class="meals-grid"></div>
+                </article>
             </div>
         </div>
 
@@ -327,13 +286,9 @@
                                     <select id="recCatSelect"></select>
                                 </div>
                                 <div class="field">
-                                    <label for="recServingsInput">Порций</label>
-                                    <input id="recServingsInput" type="number" min="1" max="30" value="2" required>
+                                    <label for="recTimeInput">Время готовки (мин)</label>
+                                    <input id="recTimeInput" type="number" min="1" max="300" value="20" required>
                                 </div>
-                            </div>
-                            <div class="field">
-                                <label for="recTimeInput">Время готовки (мин)</label>
-                                <input id="recTimeInput" type="number" min="1" max="300" value="20" required>
                             </div>
                             <div class="card__head">
                                 <strong>Ингредиенты</strong>
@@ -424,13 +379,37 @@
 
                     <div class="stack">
                         <article class="card">
-                            <h2>Индекс массы тела (ИМТ)</h2>
-                            <div id="bmiResultCard" class="stack-xs">
-                                <div class="bmi-value" id="bmiValueLabel">—</div>
-                                <div id="bmiCategoryLabel" class="pill">—</div>
-                                <p id="bmiAdviceLabel" class="muted"></p>
-                                <p id="bmiRangeLabel" class="small muted"></p>
+                            <div class="bmi-header-line">
+                                <h2 style="margin:0">Индекс массы тела</h2>
+                                <span class="bmi-value" id="bmiValueLabel">—</span>
+                                <span class="muted">кг/м²</span>
                             </div>
+                            <div class="bmi-thermal-wrap">
+                                <div class="bmi-pointer-track">
+                                    <div id="bmiPointerEl" class="bmi-pointer" style="left: 45%">
+                                        <span id="bmiPointerNum">—</span>
+                                        <span>▼</span>
+                                    </div>
+                                </div>
+                                <div class="bmi-bar">
+                                    <div class="bmi-seg bmi-seg--1">&lt; 16</div>
+                                    <div class="bmi-seg bmi-seg--2">16 - 18,5</div>
+                                    <div class="bmi-seg bmi-seg--3">18,5 - 25</div>
+                                    <div class="bmi-seg bmi-seg--4">25 - 30</div>
+                                    <div class="bmi-seg bmi-seg--5">&gt; 30</div>
+                                </div>
+                                <div class="bmi-zone-labels">
+                                    <span>Дефицит</span>
+                                    <span>Норма</span>
+                                    <span>Избыток</span>
+                                    <span>Ожирение</span>
+                                </div>
+                            </div>
+                            <div class="mt-xs">
+                                <strong>Категория:</strong> <span id="bmiCategoryLabel" class="pill">—</span>
+                            </div>
+                            <p id="bmiAdviceLabel" class="muted small mt-xs"></p>
+                            <div class="pill-box mt-xs" id="bmiRangeLabel">—</div>
                         </article>
 
                         <article class="card">
@@ -450,15 +429,15 @@
                                 <div class="row-3">
                                     <div class="field">
                                         <label for="tgtProtPctInput">Белки %</label>
-                                        <input id="tgtProtPctInput" type="number" min="5" max="80" value="30" required>
+                                        <input id="tgtProtPctInput" type="number" min="5" max="80" value="27" required>
                                     </div>
                                     <div class="field">
                                         <label for="tgtFatPctInput">Жиры %</label>
-                                        <input id="tgtFatPctInput" type="number" min="5" max="80" value="30" required>
+                                        <input id="tgtFatPctInput" type="number" min="5" max="80" value="28" required>
                                     </div>
                                     <div class="field">
                                         <label for="tgtCarbPctInput">Углеводы %</label>
-                                        <input id="tgtCarbPctInput" type="number" min="5" max="80" value="40" required>
+                                        <input id="tgtCarbPctInput" type="number" min="5" max="80" value="45" required>
                                     </div>
                                 </div>
                                 <button type="submit" class="btn btn--outline">Применить ручные нормы (Б+Ж+У = 100%)</button>
@@ -568,6 +547,31 @@
             </div>
         </div>
     </section>
+
+    <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ В ПРИЁМ ПИЩИ (История / Избранное / Продукты / Рецепты) -->
+    <div id="foodPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pickerModalTitle">
+        <div class="modal-card stack-sm">
+            <div class="card__head">
+                <h2 id="pickerModalTitle">Добавить в «Завтрак»</h2>
+                <button id="closePickerBtn" type="button" class="btn btn--outline btn--sm">✕</button>
+            </div>
+            <div class="nav-tabs" style="margin-bottom:4px" id="pickerTabBar">
+                <button type="button" class="nav-tab active" data-picker-tab="products">Продукты</button>
+                <button type="button" class="nav-tab" data-picker-tab="recipes">Рецепты</button>
+                <button type="button" class="nav-tab" data-picker-tab="favorites">Избранное</button>
+                <button type="button" class="nav-tab" data-picker-tab="history">История</button>
+            </div>
+            <input id="pickerSearchInput" type="search" placeholder="Поиск блюда или продукта...">
+            <div id="pickerItemsList" class="picker-list"></div>
+            <div id="pickerConfirmBox" class="pill-box stack-xs hidden">
+                <div id="pickerSelectedLabel" class="small"></div>
+                <div class="row-2">
+                    <input id="pickerWeightInput" type="number" min="1" max="5000" step="1" value="150" placeholder="Масса (г)">
+                    <button id="pickerConfirmBtn" type="button" class="btn btn--primary">Добавить в приём</button>
+                </div>
+            </div>
+        </div>
+    </div>
 </main>
 
 <script src="/js/app.js"></script>

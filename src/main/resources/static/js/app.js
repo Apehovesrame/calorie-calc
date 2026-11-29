@@ -1,4 +1,11 @@
 (() => {
+    const MEALS = [
+        { type: 'BREAKFAST', title: 'Завтрак', pct: 30 },
+        { type: 'LUNCH', title: 'Обед', pct: 40 },
+        { type: 'DINNER', title: 'Ужин', pct: 20 },
+        { type: 'SNACK', title: 'Перекус', pct: 10 }
+    ];
+
     const state = {
         token: localStorage.getItem('caloriecalc_jwt') || '',
         authMode: 'login',
@@ -9,7 +16,14 @@
         diary: [],
         waterLogs: [],
         measurements: [],
-        builderRows: []
+        historyItems: [],
+        builderRows: [],
+        expandedMeals: { BREAKFAST: true, LUNCH: false, DINNER: false, SNACK: false },
+        picker: {
+            mealType: 'BREAKFAST',
+            tab: 'products',
+            selected: null
+        }
     };
 
     const $ = (id) => document.getElementById(id);
@@ -160,7 +174,7 @@
         $('userRoleBadge').textContent = profile.role;
         $('adminNavTab').classList.toggle('hidden', profile.role !== 'ADMIN');
 
-        await Promise.all([refreshDayLogs(), refreshBmi()]);
+        await Promise.all([refreshDayLogs(), refreshBmi(), refreshRecentHistory()]);
         renderCatalogSelectors();
         renderProductsTable();
         renderRecipes();
@@ -183,11 +197,38 @@
         ]);
         state.diary = diary;
         state.waterLogs = waterLogs;
-        renderDiarySummaryAndList();
-        renderWaterLogs();
+        renderDiarySummaryAndMeals();
+        renderWaterBalance();
     }
 
-    function renderDiarySummaryAndList() {
+    async function refreshRecentHistory() {
+        try {
+            const summaries = await apiFetch(`/api/diary/summary?from=${daysAgoIso(14)}&to=${todayIso()}`);
+            const dates = (summaries || []).filter((s) => s.entriesCount > 0).slice(0, 5).map((s) => s.dateIso);
+            const dayLists = await Promise.all(dates.map((d) => apiFetch(`/api/diary?date=${encodeURIComponent(d)}`)));
+            const seen = new Set();
+            const items = [];
+            dayLists.flat().forEach((e) => {
+                const key = `${e.itemType}:${e.productId || ''}:${e.recipeId || ''}:${e.itemName}`;
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    items.push({
+                        itemType: e.itemType,
+                        productId: e.productId,
+                        recipeId: e.recipeId,
+                        itemName: e.itemName,
+                        weightGrams: e.weightGrams,
+                        calories: e.calories
+                    });
+                }
+            });
+            state.historyItems = items;
+        } catch (_) {
+            state.historyItems = [];
+        }
+    }
+
+    function renderDiarySummaryAndMeals() {
         const u = state.user;
         const tot = state.diary.reduce((acc, e) => ({
             cal: acc.cal + e.calories,
@@ -210,41 +251,132 @@
         setBar('sumFatBar', 'sumFatLabel', tot.f, u.fatTargetG);
         setBar('sumCarbsBar', 'sumCarbsLabel', tot.c, u.carbsTargetG);
 
-        $('entriesCountBadge').textContent = `${state.diary.length} записей`;
-        const list = $('diaryEntriesList');
-        if (state.diary.length === 0) {
-            list.innerHTML = '<div class="muted small">За выбранный день записей пока нет. Добавьте продукт или блюдо справа.</div>';
-            return;
-        }
+        $('entriesCountBadge').textContent = `${state.diary.length} позиций за день`;
+        $('mealCardsGrid').innerHTML = MEALS.map((meal) => {
+            const entries = state.diary.filter((e) => e.mealType === meal.type);
+            const mealKcal = Math.round(entries.reduce((s, e) => s + e.calories, 0));
+            const mealTarget = Math.round((u.dailyCaloriesTarget * meal.pct) / 100);
+            const isOpen = !!state.expandedMeals[meal.type];
+            const itemsHtml = entries.length > 0
+                ? entries.map((e) => `
+                    <div class="item-row">
+                        <div>
+                            <div><strong>${escapeHtml(e.itemName)}</strong></div>
+                            <div class="item-row__meta">${e.weightGrams} г • ${e.calories} ккал (Б ${e.protein} / Ж ${e.fat} / У ${e.carbs})</div>
+                        </div>
+                        <div class="item-row__actions">
+                            <button type="button" class="btn btn--outline btn--sm" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изм.</button>
+                            <button type="button" class="btn btn--danger btn--sm" data-del-diary="${e.id}">×</button>
+                        </div>
+                    </div>
+                `).join('')
+                : `<div class="muted small">Пока пусто — нажмите «+», чтобы добавить блюдо или продукт</div>`;
 
-        const mealNames = { BREAKFAST: 'Завтрак', LUNCH: 'Обед', DINNER: 'Ужин', SNACK: 'Перекус' };
-        list.innerHTML = state.diary.map((e) => `
-            <div class="item-row">
-                <div>
-                    <div><strong>${escapeHtml(e.itemName)}</strong> <span class="pill">${mealNames[e.mealType] || e.mealType}</span></div>
-                    <div class="item-row__meta">${e.timeHhMm} • ${e.weightGrams} г • ${e.calories} ккал (Б ${e.protein} / Ж ${e.fat} / У ${e.carbs})</div>
+            return `
+                <div class="meal-card">
+                    <div class="meal-card__head" data-toggle-meal="${meal.type}">
+                        <div>
+                            <div class="meal-card__title">${meal.title}</div>
+                            <div class="meal-card__sub">${mealKcal} / ${mealTarget} ккал • поз.: ${entries.length}</div>
+                        </div>
+                        <button type="button" class="meal-card__plus" data-open-meal="${meal.type}" title="Добавить в ${meal.title}">+</button>
+                    </div>
+                    <div class="stack-xs ${isOpen ? '' : 'hidden'}">
+                        ${itemsHtml}
+                    </div>
                 </div>
-                <div class="item-row__actions">
-                    <button type="button" class="btn btn--outline btn--sm" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изм.</button>
-                    <button type="button" class="btn btn--danger btn--sm" data-del-diary="${e.id}">Удалить</button>
-                </div>
-            </div>
-        `).join('');
+            `;
+        }).join('');
     }
 
-    function renderWaterLogs() {
+    function renderWaterBalance() {
         const total = state.waterLogs.reduce((s, w) => s + w.amountMl, 0);
         const target = state.user.waterTargetMl || 2250;
         $('waterSummaryLabel').textContent = `${total} / ${target} мл`;
         $('waterBar').style.width = `${Math.min(100, (total / Math.max(1, target)) * 100)}%`;
+        $('subWaterBtn').disabled = state.waterLogs.length === 0;
+    }
 
-        const list = $('waterLogsList');
-        list.innerHTML = state.waterLogs.slice(0, 6).map((w) => `
-            <div class="item-row">
-                <span class="small">${w.timeHhMm} — <strong>+${w.amountMl} мл</strong></span>
-                <button type="button" class="btn btn--danger btn--sm" data-del-water="${w.id}">Удалить</button>
-            </div>
-        `).join('');
+    function openMealPicker(mealType) {
+        const mealObj = MEALS.find((m) => m.type === mealType) || MEALS[0];
+        state.picker.mealType = mealObj.type;
+        state.picker.selected = null;
+        $('pickerModalTitle').textContent = `Добавить в «${mealObj.title}»`;
+        $('pickerSearchInput').value = '';
+        $('pickerConfirmBox').classList.add('hidden');
+        $('foodPickerModal').classList.remove('hidden');
+        renderPickerItems();
+    }
+
+    function renderPickerItems() {
+        const q = ($('pickerSearchInput').value || '').trim().toLowerCase();
+        const tab = state.picker.tab;
+        document.querySelectorAll('#pickerTabBar .nav-tab').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-picker-tab') === tab);
+        });
+
+        let rows = [];
+        if (tab === 'products') {
+            rows = state.products
+                .filter((p) => !q || p.name.toLowerCase().includes(q))
+                .map((p) => ({
+                    itemType: 'PRODUCT',
+                    id: p.id,
+                    name: p.name,
+                    meta: `${p.categoryName || ''} • ${p.caloriesPer100g} ккал/100 г`,
+                    defaultWeight: p.defaultServingG || 100
+                }));
+        } else if (tab === 'recipes') {
+            rows = state.recipes
+                .filter((r) => !q || r.name.toLowerCase().includes(q))
+                .map((r) => ({
+                    itemType: 'RECIPE',
+                    id: r.id,
+                    name: r.name,
+                    meta: `${r.categoryName || ''} • ${r.caloriesPer100g} ккал/100 г (${r.totalWeightG} г)`,
+                    defaultWeight: Math.min(500, Math.max(50, Math.round(r.totalWeightG || 200)))
+                }));
+        } else if (tab === 'favorites') {
+            rows = state.recipes
+                .filter((r) => r.isFavorite && (!q || r.name.toLowerCase().includes(q)))
+                .map((r) => ({
+                    itemType: 'RECIPE',
+                    id: r.id,
+                    name: `★ ${r.name}`,
+                    meta: `${r.caloriesPer100g} ккал/100 г • ${r.totalWeightG} г`,
+                    defaultWeight: Math.min(500, Math.max(50, Math.round(r.totalWeightG || 200)))
+                }));
+        } else if (tab === 'history') {
+            rows = state.historyItems
+                .filter((h) => !q || h.itemName.toLowerCase().includes(q))
+                .map((h) => ({
+                    itemType: h.itemType,
+                    id: h.itemType === 'PRODUCT' ? h.productId : h.recipeId,
+                    name: h.itemName,
+                    meta: `Недавнее • ${h.weightGrams} г • ${h.calories} ккал`,
+                    defaultWeight: h.weightGrams || 150
+                }))
+                .filter((r) => r.id != null);
+        }
+
+        const listEl = $('pickerItemsList');
+        if (rows.length === 0) {
+            listEl.innerHTML = `<div class="muted small">Ничего не найдено в разделе.</div>`;
+            return;
+        }
+        listEl.innerHTML = rows.map((r, idx) => {
+            const isSel = state.picker.selected && state.picker.selected.itemType === r.itemType && state.picker.selected.id === r.id;
+            return `
+                <button type="button" class="picker-item ${isSel ? 'selected' : ''}" data-pick-idx="${idx}">
+                    <div>
+                        <div><strong>${escapeHtml(r.name)}</strong></div>
+                        <div class="small muted">${escapeHtml(r.meta)}</div>
+                    </div>
+                    <span class="pill">+ Выбрать</span>
+                </button>
+            `;
+        }).join('');
+        listEl._currentRows = rows;
     }
 
     function renderMeasurements() {
@@ -299,14 +431,6 @@
     }
 
     function renderCatalogSelectors() {
-        const type = $('diaryTypeSelect').value;
-        const itemSel = $('diaryItemSelect');
-        if (type === 'PRODUCT') {
-            itemSel.innerHTML = state.products.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${p.caloriesPer100g} ккал/100г)</option>`).join('');
-        } else {
-            itemSel.innerHTML = state.recipes.map((r) => `<option value="${r.id}">${escapeHtml(r.name)} (${r.caloriesPer100g} ккал/100г)</option>`).join('');
-        }
-
         const prodCats = state.categories.filter((c) => c.type === 'PRODUCT');
         const recCats = state.categories.filter((c) => c.type === 'RECIPE');
         $('productCategoryFilter').innerHTML = `<option value="">Все категории продуктов</option>` +
@@ -345,7 +469,7 @@
                         ${r.isSystem ? '<span class="pill">Системный</span>' : ''}
                     </div>
                     <div class="item-row__meta">
-                        Масса: ${r.totalWeightG} г • Итого: ${r.totalCalories} ккал (Б ${r.totalProtein} / Ж ${r.totalFat} / У ${r.totalCarbs}) • 1 порция: ${r.caloriesPerServing} ккал
+                        Масса: ${r.totalWeightG} г • Итого: ${r.totalCalories} ккал (Б ${r.totalProtein} / Ж ${r.totalFat} / У ${r.totalCarbs}) • На 100 г: ${r.caloriesPer100g} ккал
                     </div>
                 </div>
                 <div class="item-row__actions">
@@ -384,6 +508,26 @@
         $('builderPreviewBox').textContent = `Предрасчёт: ${totalCal.toFixed(1)} ккал • ${totalW.toFixed(0)} г`;
     }
 
+    function computeUserMacroPercents(u) {
+        const pKcal = (u.proteinTargetG || 0) * 4;
+        const fKcal = (u.fatTargetG || 0) * 9;
+        const cKcal = (u.carbsTargetG || 0) * 4;
+        const sum = pKcal + fKcal + cKcal;
+        if (sum <= 0) return { p: 27, f: 28, c: 45 };
+        let p = Math.max(5, Math.min(80, Math.round((pKcal / sum) * 100)));
+        let f = Math.max(5, Math.min(80, Math.round((fKcal / sum) * 100)));
+        if (p + f > 95) f = Math.max(5, 95 - p);
+        let c = 100 - p - f;
+        if (c > 80) {
+            const overflow = c - 80;
+            const addP = Math.min(overflow, 80 - p);
+            p += addP;
+            f += overflow - addP;
+            c = 80;
+        }
+        return { p, f, c };
+    }
+
     function renderProfileForm() {
         const u = state.user;
         $('accountHeaderName').textContent = u.fullName;
@@ -401,14 +545,38 @@
             `${u.dailyCaloriesTarget} ккал/день • Б ${u.proteinTargetG} г • Ж ${u.fatTargetG} г • У ${u.carbsTargetG} г • Вода ${u.waterTargetMl} мл`;
         $('tgtCaloriesInput').value = u.dailyCaloriesTarget;
         $('tgtWaterInput').value = u.waterTargetMl;
+        const pct = computeUserMacroPercents(u);
+        $('tgtProtPctInput').value = pct.p;
+        $('tgtFatPctInput').value = pct.f;
+        $('tgtCarbPctInput').value = pct.c;
+    }
+
+    function bmiPointerPercent(bmi) {
+        const segs = [
+            { min: 12, max: 16, start: 0, end: 1.35 / 7 },
+            { min: 16, max: 18.5, start: 1.35 / 7, end: 2.20 / 7 },
+            { min: 18.5, max: 25, start: 2.20 / 7, end: 3.80 / 7 },
+            { min: 25, max: 30, start: 3.80 / 7, end: 5.00 / 7 },
+            { min: 30, max: 40, start: 5.00 / 7, end: 1.0 }
+        ];
+        const clamped = Math.max(12, Math.min(40, Number(bmi) || 22));
+        for (const s of segs) {
+            if (clamped <= s.max) {
+                const t = (clamped - s.min) / (s.max - s.min);
+                return Math.max(3, Math.min(97, (s.start + t * (s.end - s.start)) * 100)).toFixed(1);
+            }
+        }
+        return '97';
     }
 
     async function refreshBmi() {
         const bmi = await apiFetch('/api/profile/bmi');
         $('bmiValueLabel').textContent = bmi.bmi;
+        $('bmiPointerNum').textContent = bmi.bmi;
+        $('bmiPointerEl').style.left = `${bmiPointerPercent(bmi.bmi)}%`;
         $('bmiCategoryLabel').textContent = bmi.categoryTitle;
         $('bmiAdviceLabel').textContent = bmi.advice;
-        $('bmiRangeLabel').textContent = `Норма веса для вашего роста: ${bmi.minIdealWeightKg} – ${bmi.maxIdealWeightKg} кг`;
+        $('bmiRangeLabel').innerHTML = `Диапазон нормального веса: <strong>${bmi.minIdealWeightKg} ... ${bmi.maxIdealWeightKg} кг</strong>`;
     }
 
     async function refreshAdminUsers() {
@@ -505,49 +673,24 @@
             const btn = e.target.closest('.nav-tab');
             if (!btn) return;
             const target = btn.getAttribute('data-tab');
-            document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t === btn));
+            document.querySelectorAll('#mainNav .nav-tab').forEach((t) => t.classList.toggle('active', t === btn));
             document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${target}`));
         });
 
         $('diaryDateInput').addEventListener('change', () => refreshDayLogs().catch((e) => showToast(e.message, true)));
-        $('diaryTypeSelect').addEventListener('change', renderCatalogSelectors);
 
-        $('addDiaryForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const itemType = $('diaryTypeSelect').value;
-            const selectedId = Number($('diaryItemSelect').value);
-            const weightGrams = Number($('diaryWeightInput').value);
-            const timeHhMm = $('diaryTimeInput').value;
-            if (!selectedId || weightGrams < 1 || weightGrams > 5000) {
-                showToast('Выберите позицию и массу от 1 до 5000 г', true);
+        $('mealCardsGrid').addEventListener('click', async (e) => {
+            const plusBtn = e.target.closest('[data-open-meal]');
+            if (plusBtn) {
+                e.stopPropagation();
+                openMealPicker(plusBtn.getAttribute('data-open-meal'));
                 return;
             }
-            try {
-                await apiFetch('/api/diary', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        dateIso: $('diaryDateInput').value || todayIso(),
-                        timeHhMm,
-                        mealType: $('diaryMealSelect').value,
-                        itemType,
-                        productId: itemType === 'PRODUCT' ? selectedId : null,
-                        recipeId: itemType === 'RECIPE' ? selectedId : null,
-                        weightGrams
-                    })
-                });
-                await refreshDayLogs();
-                showToast('Запись добавлена в дневник');
-            } catch (err) {
-                showToast(err.message, true);
-            }
-        });
-
-        $('diaryEntriesList').addEventListener('click', async (e) => {
             const delBtn = e.target.closest('[data-del-diary]');
             if (delBtn) {
                 try {
                     await apiFetch(`/api/diary/${delBtn.getAttribute('data-del-diary')}`, { method: 'DELETE' });
-                    await refreshDayLogs();
+                    await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
                     showToast('Запись удалена');
                 } catch (err) { showToast(err.message, true); }
                 return;
@@ -569,7 +712,69 @@
                     await refreshDayLogs();
                     showToast('Масса порции обновлена');
                 } catch (err) { showToast(err.message, true); }
+                return;
             }
+            const headEl = e.target.closest('[data-toggle-meal]');
+            if (headEl) {
+                const mealType = headEl.getAttribute('data-toggle-meal');
+                state.expandedMeals[mealType] = !state.expandedMeals[mealType];
+                renderDiarySummaryAndMeals();
+            }
+        });
+
+        $('closePickerBtn').addEventListener('click', () => $('foodPickerModal').classList.add('hidden'));
+        $('foodPickerModal').addEventListener('click', (e) => {
+            if (e.target === $('foodPickerModal')) $('foodPickerModal').classList.add('hidden');
+        });
+        $('pickerTabBar').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-picker-tab]');
+            if (!btn) return;
+            state.picker.tab = btn.getAttribute('data-picker-tab');
+            state.picker.selected = null;
+            $('pickerConfirmBox').classList.add('hidden');
+            renderPickerItems();
+        });
+        $('pickerSearchInput').addEventListener('input', renderPickerItems);
+        $('pickerItemsList').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-pick-idx]');
+            if (!btn) return;
+            const rows = $('pickerItemsList')._currentRows || [];
+            const picked = rows[Number(btn.getAttribute('data-pick-idx'))];
+            if (!picked) return;
+            state.picker.selected = picked;
+            $('pickerSelectedLabel').textContent = `Выбрано: ${picked.name}`;
+            $('pickerWeightInput').value = picked.defaultWeight;
+            $('pickerConfirmBox').classList.remove('hidden');
+            renderPickerItems();
+        });
+        $('pickerConfirmBtn').addEventListener('click', async () => {
+            const sel = state.picker.selected;
+            const weightGrams = Number($('pickerWeightInput').value.replace(',', '.'));
+            if (!sel || !Number.isFinite(weightGrams) || weightGrams < 1 || weightGrams > 5000) {
+                showToast('Выберите позицию и укажите массу от 1 до 5000 г', true);
+                return;
+            }
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            try {
+                await apiFetch('/api/diary', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        dateIso: $('diaryDateInput').value || todayIso(),
+                        timeHhMm: `${hh}:${mm}`,
+                        mealType: state.picker.mealType,
+                        itemType: sel.itemType,
+                        productId: sel.itemType === 'PRODUCT' ? sel.id : null,
+                        recipeId: sel.itemType === 'RECIPE' ? sel.id : null,
+                        weightGrams
+                    })
+                });
+                state.expandedMeals[state.picker.mealType] = true;
+                $('foodPickerModal').classList.add('hidden');
+                await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
+                showToast(`Добавлено в приём пищи: ${sel.name}`);
+            } catch (err) { showToast(err.message, true); }
         });
 
         const addWater = async (amountMl) => {
@@ -583,14 +788,13 @@
         };
         $('addWater250Btn').addEventListener('click', () => addWater(250));
         $('addWater500Btn').addEventListener('click', () => addWater(500));
-
-        $('waterLogsList').addEventListener('click', async (e) => {
-            const btn = e.target.closest('[data-del-water]');
-            if (!btn) return;
+        $('subWaterBtn').addEventListener('click', async () => {
+            if (state.waterLogs.length === 0) return;
+            const last = state.waterLogs[0];
             try {
-                await apiFetch(`/api/tracking/water/${btn.getAttribute('data-del-water')}`, { method: 'DELETE' });
+                await apiFetch(`/api/tracking/water/${last.id}`, { method: 'DELETE' });
                 await refreshDayLogs();
-                showToast('Запись воды удалена');
+                showToast(`Отменено −${last.amountMl} мл воды`);
             } catch (err) { showToast(err.message, true); }
         });
 
@@ -702,7 +906,7 @@
                         name,
                         description: $('recDescInput').value.trim(),
                         categoryId: Number($('recCatSelect').value),
-                        servingsCount: Number($('recServingsInput').value) || 1,
+                        servingsCount: 1,
                         cookingTimeMin: Number($('recTimeInput').value) || 15,
                         ingredients: state.builderRows.map((r) => ({
                             productId: Number(r.productId),
