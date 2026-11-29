@@ -1,0 +1,218 @@
+package ru.zonin.caloriecalc;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.time.LocalDate;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Интеграционные тесты REST API, JWT-безопасности, ролевой модели, Swagger/SpringDoc и генерации Excel/PDF.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class CalorieApiIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private String loginAndGetToken(String email, String password) throws Exception {
+        String body = """
+            {"email":"%s","password":"%s"}
+            """.formatted(email, password);
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        return json.get("token").asText();
+    }
+
+    @Test
+    void openApiDocumentationIsExposedAndContainsAnnotatedGroups() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("CalorieCalc REST API")))
+            .andExpect(content().string(containsString("bearerAuth")))
+            .andExpect(content().string(containsString("/api/reports/export")));
+
+        mockMvc.perform(get("/swagger-ui/index.html"))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    void recipeBuilderDiaryAndBmiEndpointsWorkEndToEnd() throws Exception {
+        String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
+
+        // Расчёт ИМТ
+        mockMvc.perform(get("/api/profile/bmi")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.categoryTitle").value("Нормальная масса тела"));
+
+        // Создание рецепта через конструктор (продукт ID=1, 200 г)
+        MvcResult recipeResult = mockMvc.perform(post("/api/recipes")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "name": "Овсянка на воде",
+                      "description": "Быстрый завтрак",
+                      "categoryId": 8,
+                      "servingsCount": 1,
+                      "cookingTimeMin": 7,
+                      "ingredients": [
+                        {"productId": 1, "weightGrams": 100.0}
+                      ]
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.totalCalories").value(352.0))
+            .andReturn();
+
+        Long recipeId = objectMapper.readTree(recipeResult.getResponse().getContentAsString()).get("id").asLong();
+        String today = LocalDate.now().toString();
+
+        // Добавление рецепта в дневник питания и добавление воды
+        mockMvc.perform(post("/api/diary")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "dateIso": "%s",
+                      "timeHhMm": "09:15",
+                      "mealType": "BREAKFAST",
+                      "itemType": "RECIPE",
+                      "recipeId": %d,
+                      "weightGrams": 100.0
+                    }
+                    """.formatted(today, recipeId)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.calories").value(352.0));
+
+        mockMvc.perform(post("/api/tracking/water")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","amountMl":300}
+                    """.formatted(today)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.amountMl").value(300));
+    }
+
+    @Test
+    void roleAccessControlBlocksUserFromAdminAndAllowsAdminProductCreation() throws Exception {
+        String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
+        String adminToken = loginAndGetToken("admin@caloriecalc.ru", "Admin123");
+
+        // Обычный пользователь получает 403 Forbidden на админском маршруте
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isForbidden());
+
+        // Администратор получает список пользователей и может добавить продукт
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("m.zonin@mail.ru")));
+
+        String newProductJson = """
+            {
+              "name": "Сыр Сулугуни",
+              "categoryId": 4,
+              "caloriesPer100g": 290.0,
+              "proteinPer100g": 20.5,
+              "fatPer100g": 22.0,
+              "carbsPer100g": 0.5,
+              "fiberPer100g": 0.0,
+              "defaultServingG": 40
+            }
+            """;
+
+        mockMvc.perform(post("/api/admin/products")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(newProductJson))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.name").value("Сыр Сулугуни"));
+    }
+
+    @Test
+    void serverValidationRejectsInvalidFormatAndInvalidBusinessMacroPercent() throws Exception {
+        String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
+
+        // Некорректный формат email при регистрации -> 400
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"email":"bad-email","password":"User123","fullName":"Иван"}
+                    """))
+            .andExpect(status().isBadRequest());
+
+        // Бизнес-ошибка: сумма Б+Ж+У = 90% != 100% -> 422
+        mockMvc.perform(put("/api/profile/targets")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dailyCaloriesTarget":2200,"proteinPct":30,"fatPct":30,"carbsPct":30,"waterTargetMl":2200}
+                    """))
+            .andExpect(status().isUnprocessableContent());
+    }
+
+    @Test
+    void exportsValidExcelAndPdfReportsAndSendsEmailDigest() throws Exception {
+        String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
+        String today = LocalDate.now().toString();
+        String weekAgo = LocalDate.now().minusDays(7).toString();
+
+        MvcResult xlsxResult = mockMvc.perform(get("/api/reports/export")
+                .header("Authorization", "Bearer " + userToken)
+                .param("from", weekAgo)
+                .param("to", today)
+                .param("format", "xlsx"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", containsString("spreadsheetml.sheet")))
+            .andReturn();
+
+        byte[] xlsxBytes = xlsxResult.getResponse().getContentAsByteArray();
+        assertTrue(xlsxBytes.length > 100);
+        // XLSX — это ZIP-архив, начинается с 'P' 'K'
+        assertEquals('P', (char) xlsxBytes[0]);
+        assertEquals('K', (char) xlsxBytes[1]);
+
+        MvcResult pdfResult = mockMvc.perform(get("/api/reports/export")
+                .header("Authorization", "Bearer " + userToken)
+                .param("from", weekAgo)
+                .param("to", today)
+                .param("format", "pdf"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", containsString("application/pdf")))
+            .andReturn();
+
+        byte[] pdfBytes = pdfResult.getResponse().getContentAsByteArray();
+        assertTrue(pdfBytes.length > 100);
+        assertEquals("%PDF-", new String(pdfBytes, 0, 5));
+
+        mockMvc.perform(post("/api/notifications/send-digest")
+                .header("Authorization", "Bearer " + userToken)
+                .param("date", today))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recipientEmail").value("m.zonin@mail.ru"));
+    }
+}

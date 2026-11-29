@@ -39,8 +39,19 @@
 - **База данных:** PostgreSQL.
 - **Взаимодействие:** REST API, обмен данными в формате JSON.
 - **Отчёты:** Apache POI (Excel), iText / OpenPDF (PDF).
+- **Документация API:** SpringDoc OpenAPI 3 / Swagger UI (`@OpenAPIDefinition`, `@SecurityScheme`, `@Tag`, `@Operation`, `@Schema`).
 - **E-mail:** JavaMailSender.
-- **Тестирование:** JUnit, Mockito.
+- **Тестирование:** JUnit 5, Mockito, MockMvc.
+
+### Запуск локально (PostgreSQL + pgAdmin 4 + Swagger UI)
+1. В **pgAdmin 4** выполните скрипт [sql/init_postgres.sql](sql/init_postgres.sql), чтобы создать базу `calorie_calc`.
+2. Скопируйте `src/main/resources/application-local.yml.example` в `src/main/resources/application-local.yml` и укажите ваш пароль от PostgreSQL (либо задайте переменную окружения `DB_PASSWORD`).
+3. Запустите сервер: `./mvnw spring-boot:run`
+4. Откройте интерактивную документацию Swagger UI: `http://localhost:8080/swagger-ui.html`
+   - Тестовые аккаунты (создаются автоматически при первом запуске):
+     - `USER`: `m.zonin@mail.ru` / `User123`
+     - `ADMIN`: `admin@caloriecalc.ru` / `Admin123`
+5. Запуск модульных и интеграционных тестов: `./mvnw test`
 
 ---
 *Проект выполняется в рамках курсовой работы студентом группы ПИН-123 Зониным М.Д.*

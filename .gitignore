@@ -1,7 +1,8 @@
-# Coursework documents & local secrets
+# Coursework documents, reference lab & local secrets
 *.pdf
 *.docx
 Текстовый документ.txt
+springcourse/
 src/main/resources/application-local.yml
 
 # Maven / Build
