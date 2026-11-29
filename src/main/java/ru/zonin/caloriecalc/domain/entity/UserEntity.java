@@ -85,6 +85,9 @@ public class UserEntity {
     @Column(name = "email_digest_enabled", nullable = false)
     private boolean emailDigestEnabled = true;
 
+    @Column(name = "notification_prefs_spec", length = 1000)
+    private String notificationPrefsSpec;
+
     @Column(name = "created_at_iso", nullable = false, length = 10)
     private String createdAtIso = LocalDate.now().toString();
 
@@ -153,6 +156,9 @@ public class UserEntity {
 
     public boolean isEmailDigestEnabled() { return emailDigestEnabled; }
     public void setEmailDigestEnabled(boolean emailDigestEnabled) { this.emailDigestEnabled = emailDigestEnabled; }
+
+    public String getNotificationPrefsSpec() { return notificationPrefsSpec; }
+    public void setNotificationPrefsSpec(String notificationPrefsSpec) { this.notificationPrefsSpec = notificationPrefsSpec; }
 
     public String getCreatedAtIso() { return createdAtIso; }
     public void setCreatedAtIso(String createdAtIso) { this.createdAtIso = createdAtIso; }

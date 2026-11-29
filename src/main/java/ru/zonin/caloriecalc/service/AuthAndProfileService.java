@@ -12,6 +12,7 @@ import ru.zonin.caloriecalc.domain.enums.Gender;
 import ru.zonin.caloriecalc.domain.enums.MealType;
 import ru.zonin.caloriecalc.domain.enums.UserRole;
 import ru.zonin.caloriecalc.dto.AuthDtos;
+import ru.zonin.caloriecalc.dto.DiaryAndTrackingDtos;
 import ru.zonin.caloriecalc.dto.ProfileDtos;
 import ru.zonin.caloriecalc.exception.BusinessValidationException;
 import ru.zonin.caloriecalc.exception.ConflictException;
@@ -22,6 +23,8 @@ import ru.zonin.caloriecalc.repository.UserRepository;
 import ru.zonin.caloriecalc.security.JwtService;
 
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -137,6 +140,7 @@ public class AuthAndProfileService {
             m.setUser(saved);
             m.setDateIso(LocalDate.now().toString());
             m.setWeightKg(req.weightKg());
+            m.fillMissingCircumferencesFrom(measurementRepository.findAllByUserIdOrderByDateIsoDescIdDesc(userId));
             measurementRepository.save(m);
         }
         return toDto(saved);
@@ -220,6 +224,135 @@ public class AuthAndProfileService {
             throw new ResourceNotFoundException("Пользователь с ID " + targetUserId + " не найден");
         }
         userRepository.deleteById(targetUserId);
+    }
+
+    @Transactional(readOnly = true)
+    public DiaryAndTrackingDtos.NotificationPreferencesDto getNotificationPreferences(Long userId) {
+        UserEntity user = findUser(userId);
+        return parseNotificationPrefs(user.getNotificationPrefsSpec(), user.isEmailDigestEnabled());
+    }
+
+    @Transactional
+    public DiaryAndTrackingDtos.NotificationPreferencesDto updateNotificationPreferences(
+        Long userId,
+        DiaryAndTrackingDtos.NotificationPreferencesDto req
+    ) {
+        UserEntity user = findUser(userId);
+        List<String> cleanWaterTimes = req.waterTimes().stream()
+            .map(String::trim)
+            .filter(s -> !s.isBlank())
+            .distinct()
+            .limit(12)
+            .toList();
+        if (cleanWaterTimes.isEmpty()) {
+            throw new BusinessValidationException("Укажите хотя бы одно время для напоминания о воде");
+        }
+        user.setEmailDigestEnabled(req.emailDigestEnabled());
+        user.setNotificationPrefsSpec(encodeNotificationPrefs(
+            new DiaryAndTrackingDtos.NotificationPreferencesDto(
+                req.breakfastEnabled(), req.breakfastTime().trim(),
+                req.snackEnabled(), req.snackTime().trim(),
+                req.lunchEnabled(), req.lunchTime().trim(),
+                req.dinnerEnabled(), req.dinnerTime().trim(),
+                req.waterEnabled(), cleanWaterTimes,
+                req.activityEnabled(), req.activityTime().trim(),
+                req.weighInEnabled(), req.weighInDayOfWeek(), req.weighInTime().trim(),
+                req.emailDigestEnabled()
+            )
+        ));
+        userRepository.save(user);
+        return parseNotificationPrefs(user.getNotificationPrefsSpec(), user.isEmailDigestEnabled());
+    }
+
+    private DiaryAndTrackingDtos.NotificationPreferencesDto parseNotificationPrefs(
+        String spec,
+        boolean emailDigestFallback
+    ) {
+        DiaryAndTrackingDtos.NotificationPreferencesDto def =
+            DiaryAndTrackingDtos.NotificationPreferencesDto.defaults(emailDigestFallback);
+        if (spec == null || spec.isBlank()) {
+            return def;
+        }
+        Map<String, String> map = new LinkedHashMap<>();
+        for (String part : spec.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq > 0 && eq < part.length() - 1) {
+                map.put(part.substring(0, eq).trim(), part.substring(eq + 1).trim());
+            }
+        }
+        boolean breakfastEn = parsePrefBool(map.get("breakfast"), def.breakfastEnabled());
+        String breakfastTm = parsePrefTime(map.get("breakfast"), def.breakfastTime());
+        boolean snackEn = parsePrefBool(map.get("snack"), def.snackEnabled());
+        String snackTm = parsePrefTime(map.get("snack"), def.snackTime());
+        boolean lunchEn = parsePrefBool(map.get("lunch"), def.lunchEnabled());
+        String lunchTm = parsePrefTime(map.get("lunch"), def.lunchTime());
+        boolean dinnerEn = parsePrefBool(map.get("dinner"), def.dinnerEnabled());
+        String dinnerTm = parsePrefTime(map.get("dinner"), def.dinnerTime());
+        boolean waterEn = parsePrefBool(map.get("water"), def.waterEnabled());
+        List<String> waterTms = parsePrefTimeList(map.get("water"), def.waterTimes());
+        boolean activityEn = parsePrefBool(map.get("activity"), def.activityEnabled());
+        String activityTm = parsePrefTime(map.get("activity"), def.activityTime());
+
+        boolean weighEn = def.weighInEnabled();
+        int weighDay = def.weighInDayOfWeek();
+        String weighTm = def.weighInTime();
+        String weighRaw = map.get("weigh");
+        if (weighRaw != null) {
+            String[] seg = weighRaw.split("@");
+            if (seg.length >= 3) {
+                weighEn = "1".equals(seg[0]);
+                try {
+                    weighDay = Math.max(1, Math.min(7, Integer.parseInt(seg[1])));
+                } catch (NumberFormatException ignored) {}
+                if (seg[2].matches("^([01]\\d|2[0-3]):[0-5]\\d$")) weighTm = seg[2];
+            }
+        }
+        boolean emailEn = map.containsKey("email") ? "1".equals(map.get("email")) : emailDigestFallback;
+        return new DiaryAndTrackingDtos.NotificationPreferencesDto(
+            breakfastEn, breakfastTm,
+            snackEn, snackTm,
+            lunchEn, lunchTm,
+            dinnerEn, dinnerTm,
+            waterEn, waterTms,
+            activityEn, activityTm,
+            weighEn, weighDay, weighTm,
+            emailEn
+        );
+    }
+
+    private String encodeNotificationPrefs(DiaryAndTrackingDtos.NotificationPreferencesDto dto) {
+        return String.join(";",
+            "breakfast=" + (dto.breakfastEnabled() ? "1" : "0") + "@" + dto.breakfastTime(),
+            "snack=" + (dto.snackEnabled() ? "1" : "0") + "@" + dto.snackTime(),
+            "lunch=" + (dto.lunchEnabled() ? "1" : "0") + "@" + dto.lunchTime(),
+            "dinner=" + (dto.dinnerEnabled() ? "1" : "0") + "@" + dto.dinnerTime(),
+            "water=" + (dto.waterEnabled() ? "1" : "0") + "@" + String.join(",", dto.waterTimes()),
+            "activity=" + (dto.activityEnabled() ? "1" : "0") + "@" + dto.activityTime(),
+            "weigh=" + (dto.weighInEnabled() ? "1" : "0") + "@" + dto.weighInDayOfWeek() + "@" + dto.weighInTime(),
+            "email=" + (dto.emailDigestEnabled() ? "1" : "0")
+        );
+    }
+
+    private boolean parsePrefBool(String raw, boolean fallback) {
+        if (raw == null || !raw.contains("@")) return fallback;
+        return "1".equals(raw.substring(0, raw.indexOf('@')));
+    }
+
+    private String parsePrefTime(String raw, String fallback) {
+        if (raw == null || !raw.contains("@")) return fallback;
+        String t = raw.substring(raw.indexOf('@') + 1).trim();
+        return t.matches("^([01]\\d|2[0-3]):[0-5]\\d$") ? t : fallback;
+    }
+
+    private List<String> parsePrefTimeList(String raw, List<String> fallback) {
+        if (raw == null || !raw.contains("@")) return fallback;
+        String payload = raw.substring(raw.indexOf('@') + 1).trim();
+        List<String> list = Arrays.stream(payload.split(","))
+            .map(String::trim)
+            .filter(s -> s.matches("^([01]\\d|2[0-3]):[0-5]\\d$"))
+            .distinct()
+            .toList();
+        return list.isEmpty() ? fallback : list;
     }
 
     public UserEntity findUser(Long userId) {

@@ -81,4 +81,21 @@ public class BodyMeasurementEntity {
 
     public Double getThighCm() { return thighCm; }
     public void setThighCm(Double thighCm) { this.thighCm = thighCm; }
+
+    /**
+     * Заполняет незаданные обхваты последними сохранёнными значениями из истории,
+     * чтобы фиксация только нового веса не обнуляла ранее введённые замеры тела.
+     */
+    public void fillMissingCircumferencesFrom(java.util.List<BodyMeasurementEntity> history) {
+        if (history == null) return;
+        for (BodyMeasurementEntity prev : history) {
+            if (this.shouldersCm == null) this.shouldersCm = prev.getShouldersCm();
+            if (this.chestCm == null) this.chestCm = prev.getChestCm();
+            if (this.armsCm == null) this.armsCm = prev.getArmsCm();
+            if (this.waistCm == null) this.waistCm = prev.getWaistCm();
+            if (this.abdomenCm == null) this.abdomenCm = prev.getAbdomenCm();
+            if (this.hipsCm == null) this.hipsCm = prev.getHipsCm();
+            if (this.thighCm == null) this.thighCm = prev.getThighCm();
+        }
+    }
 }

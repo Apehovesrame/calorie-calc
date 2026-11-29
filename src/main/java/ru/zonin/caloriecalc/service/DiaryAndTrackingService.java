@@ -212,6 +212,28 @@ public class DiaryAndTrackingService {
     }
 
     @Transactional
+    public List<DiaryAndTrackingDtos.WaterLogDto> setWaterTotal(
+        Long userId,
+        DiaryAndTrackingDtos.SetWaterRequest req
+    ) {
+        validateDate(req.dateIso());
+        UserEntity user = authAndProfileService.findUser(userId);
+        List<WaterLogEntity> existing = waterRepository.findAllByUserIdAndDateIsoOrderByIdDesc(userId, req.dateIso());
+        if (!existing.isEmpty()) {
+            waterRepository.deleteAll(existing);
+        }
+        if (req.amountMl() > 0) {
+            WaterLogEntity log = new WaterLogEntity();
+            log.setUser(user);
+            log.setDateIso(req.dateIso().trim());
+            log.setAmountMl(req.amountMl());
+            log.setTimeHhMm(LocalTime.now().format(TIME_FORMATTER));
+            waterRepository.save(log);
+        }
+        return getWaterLogs(userId, req.dateIso());
+    }
+
+    @Transactional
     public void deleteWaterLog(Long userId, Long waterLogId) {
         WaterLogEntity log = waterRepository.findById(waterLogId)
             .orElseThrow(() -> new ResourceNotFoundException("Запись воды с ID " + waterLogId + " не найдена"));
@@ -244,6 +266,7 @@ public class DiaryAndTrackingService {
         m.setAbdomenCm(req.abdomenCm());
         m.setHipsCm(req.hipsCm());
         m.setThighCm(req.thighCm());
+        m.fillMissingCircumferencesFrom(measurementRepository.findAllByUserIdOrderByDateIsoDescIdDesc(userId));
         user.setWeightKg(req.weightKg());
         return toMeasurementDto(measurementRepository.save(m));
     }

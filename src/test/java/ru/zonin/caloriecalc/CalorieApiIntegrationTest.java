@@ -269,4 +269,93 @@ class CalorieApiIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.recipientEmail").value("m.zonin@mail.ru"));
     }
+
+    @Test
+    void waterSetEndpointMeasurementInheritanceAndNotificationPreferencesWork() throws Exception {
+        String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
+        String today = LocalDate.now().toString();
+
+        // 1. Установка точного объёма воды и обнуление через PUT /api/tracking/water
+        mockMvc.perform(put("/api/tracking/water")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","amountMl":750}
+                    """.formatted(today)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].amountMl").value(750));
+
+        mockMvc.perform(put("/api/tracking/water")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","amountMl":0}
+                    """.formatted(today)))
+            .andExpect(status().isOk())
+            .andExpect(content().string("[]"));
+
+        // 2. Сохранение полного замера, затем только веса -> ранее сохранённые обхваты наследуются
+        MvcResult firstMeas = mockMvc.perform(post("/api/tracking/measurements")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","weightKg":72.0,"chestCm":98.0,"waistCm":88.0}
+                    """.formatted(today)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        Long m1Id = objectMapper.readTree(firstMeas.getResponse().getContentAsString()).get("id").asLong();
+
+        MvcResult secondMeas = mockMvc.perform(post("/api/tracking/measurements")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","weightKg":71.0}
+                    """.formatted(today)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.weightKg").value(71.0))
+            .andExpect(jsonPath("$.chestCm").value(98.0))
+            .andExpect(jsonPath("$.waistCm").value(88.0))
+            .andReturn();
+        Long m2Id = objectMapper.readTree(secondMeas.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(delete("/api/tracking/measurements/{id}", m2Id).header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/tracking/measurements/{id}", m1Id).header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isNoContent());
+
+        // 3. Сохранение и чтение настроек уведомлений
+        mockMvc.perform(put("/api/notifications/preferences")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "breakfastEnabled": true,
+                      "breakfastTime": "08:00",
+                      "snackEnabled": true,
+                      "snackTime": "10:00",
+                      "lunchEnabled": true,
+                      "lunchTime": "12:00",
+                      "dinnerEnabled": true,
+                      "dinnerTime": "18:00",
+                      "waterEnabled": true,
+                      "waterTimes": ["12:00", "15:00"],
+                      "activityEnabled": true,
+                      "activityTime": "19:00",
+                      "weighInEnabled": true,
+                      "weighInDayOfWeek": 1,
+                      "weighInTime": "07:30",
+                      "emailDigestEnabled": true
+                    }
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.snackEnabled").value(true))
+            .andExpect(jsonPath("$.waterTimes[1]").value("15:00"))
+            .andExpect(jsonPath("$.activityEnabled").value(true));
+
+        mockMvc.perform(get("/api/notifications/preferences")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.weighInDayOfWeek").value(1))
+            .andExpect(jsonPath("$.weighInTime").value("07:30"));
+    }
 }

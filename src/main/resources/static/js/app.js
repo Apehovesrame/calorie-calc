@@ -16,14 +16,16 @@
         diary: [],
         waterLogs: [],
         measurements: [],
+        notifications: null,
         historyItems: [],
         builderRows: [],
-        expandedMeals: { BREAKFAST: true, LUNCH: false, DINNER: false, SNACK: false },
+        expandedMeals: { BREAKFAST: true, LUNCH: true, DINNER: true, SNACK: true },
         picker: {
             mealType: 'BREAKFAST',
             tab: 'products',
             selected: null
-        }
+        },
+        firedNotifKeys: new Set()
     };
 
     const $ = (id) => document.getElementById(id);
@@ -157,18 +159,20 @@
     }
 
     async function refreshAllData() {
-        const [profile, categories, products, recipes, measurements] = await Promise.all([
+        const [profile, categories, products, recipes, measurements, notifications] = await Promise.all([
             apiFetch('/api/profile/me'),
             apiFetch('/api/categories'),
             apiFetch('/api/products'),
             apiFetch('/api/recipes'),
-            apiFetch('/api/tracking/measurements')
+            apiFetch('/api/tracking/measurements'),
+            apiFetch('/api/notifications/preferences').catch(() => null)
         ]);
         state.user = profile;
         state.categories = categories;
         state.products = products;
         state.recipes = recipes;
         state.measurements = measurements;
+        state.notifications = notifications;
 
         $('userNameBadge').textContent = profile.fullName;
         $('userRoleBadge').textContent = profile.role;
@@ -179,7 +183,8 @@
         renderProductsTable();
         renderRecipes();
         renderProfileForm();
-        renderMeasurements();
+        renderMeasurements(true);
+        renderNotificationsForm();
         if (state.builderRows.length === 0 && products.length > 0) {
             state.builderRows = [{ productId: products[0].id, weightGrams: products[0].defaultServingG || 100 }];
         }
@@ -276,7 +281,7 @@
                 <div class="meal-card">
                     <div class="meal-card__head" data-toggle-meal="${meal.type}">
                         <div>
-                            <div class="meal-card__title">${meal.title}</div>
+                            <div class="meal-card__title">${meal.title} <span class="meal-card__chev">${isOpen ? '▾' : '▸'}</span></div>
                             <div class="meal-card__sub">${mealKcal} / ${mealTarget} ккал • поз.: ${entries.length}</div>
                         </div>
                         <button type="button" class="meal-card__plus" data-open-meal="${meal.type}" title="Добавить в ${meal.title}">+</button>
@@ -289,12 +294,17 @@
         }).join('');
     }
 
+    function currentWaterTotalMl() {
+        return state.waterLogs.reduce((s, w) => s + w.amountMl, 0);
+    }
+
     function renderWaterBalance() {
-        const total = state.waterLogs.reduce((s, w) => s + w.amountMl, 0);
+        const total = currentWaterTotalMl();
         const target = state.user.waterTargetMl || 2250;
         $('waterSummaryLabel').textContent = `${total} / ${target} мл`;
+        $('waterLitersValue').textContent = (total / 1000).toFixed(2);
         $('waterBar').style.width = `${Math.min(100, (total / Math.max(1, target)) * 100)}%`;
-        $('subWaterBtn').disabled = state.waterLogs.length === 0;
+        $('subWaterBtn').disabled = total <= 0;
     }
 
     function openMealPicker(mealType) {
@@ -379,22 +389,55 @@
         listEl._currentRows = rows;
     }
 
-    function renderMeasurements() {
+    function getMergedLatestMeasurements() {
+        const merged = {
+            weightKg: state.measurements[0]?.weightKg ?? state.user?.weightKg ?? null,
+            shouldersCm: null,
+            chestCm: null,
+            armsCm: null,
+            waistCm: null,
+            abdomenCm: null,
+            hipsCm: null,
+            thighCm: null
+        };
+        for (const m of state.measurements) {
+            if (merged.shouldersCm == null && m.shouldersCm != null) merged.shouldersCm = m.shouldersCm;
+            if (merged.chestCm == null && m.chestCm != null) merged.chestCm = m.chestCm;
+            if (merged.armsCm == null && m.armsCm != null) merged.armsCm = m.armsCm;
+            if (merged.waistCm == null && m.waistCm != null) merged.waistCm = m.waistCm;
+            if (merged.abdomenCm == null && m.abdomenCm != null) merged.abdomenCm = m.abdomenCm;
+            if (merged.hipsCm == null && m.hipsCm != null) merged.hipsCm = m.hipsCm;
+            if (merged.thighCm == null && m.thighCm != null) merged.thighCm = m.thighCm;
+        }
+        return merged;
+    }
+
+    function renderMeasurements(prefillInputs = false) {
         const latest = state.measurements[0] || null;
+        const merged = getMergedLatestMeasurements();
         $('measLastDateBadge').textContent = latest ? `Последний: ${latest.dateIso}` : 'Нет замеров';
-        if (state.user && !$('measWeightInput').value) {
-            $('measWeightInput').placeholder = String(state.user.weightKg);
+
+        if (prefillInputs) {
+            const setInput = (id, v) => { $(id).value = v != null ? String(v) : ''; };
+            setInput('measWeightInput', merged.weightKg);
+            setInput('measShouldersInput', merged.shouldersCm);
+            setInput('measChestInput', merged.chestCm);
+            setInput('measArmsInput', merged.armsCm);
+            setInput('measWaistInput', merged.waistCm);
+            setInput('measAbdomenInput', merged.abdomenCm);
+            setInput('measHipsInput', merged.hipsCm);
+            setInput('measThighInput', merged.thighCm);
         }
 
         const fields = [
-            { label: 'Вес', val: latest ? latest.weightKg : state.user?.weightKg, unit: 'кг' },
-            { label: 'Плечи', val: latest?.shouldersCm, unit: 'см' },
-            { label: 'Грудь', val: latest?.chestCm, unit: 'см' },
-            { label: 'Руки', val: latest?.armsCm, unit: 'см' },
-            { label: 'Талия', val: latest?.waistCm, unit: 'см' },
-            { label: 'Живот', val: latest?.abdomenCm, unit: 'см' },
-            { label: 'Бёдра', val: latest?.hipsCm, unit: 'см' },
-            { label: 'Ноги', val: latest?.thighCm, unit: 'см' }
+            { label: 'Вес', val: merged.weightKg, unit: 'кг' },
+            { label: 'Плечи', val: merged.shouldersCm, unit: 'см' },
+            { label: 'Грудь', val: merged.chestCm, unit: 'см' },
+            { label: 'Руки', val: merged.armsCm, unit: 'см' },
+            { label: 'Талия', val: merged.waistCm, unit: 'см' },
+            { label: 'Живот', val: merged.abdomenCm, unit: 'см' },
+            { label: 'Бёдра', val: merged.hipsCm, unit: 'см' },
+            { label: 'Ноги', val: merged.thighCm, unit: 'см' }
         ];
         $('latestMetricsGrid').innerHTML = fields.map((f) => `
             <div class="metric-tile">
@@ -428,6 +471,88 @@
                 </div>
             `;
         }).join('');
+    }
+
+    function renderNotificationsForm() {
+        const n = state.notifications || {
+            breakfastEnabled: true, breakfastTime: '08:00',
+            snackEnabled: false, snackTime: '10:00',
+            lunchEnabled: true, lunchTime: '12:00',
+            dinnerEnabled: true, dinnerTime: '18:00',
+            waterEnabled: true, waterTimes: ['12:00'],
+            activityEnabled: false, activityTime: '19:00',
+            weighInEnabled: true, weighInDayOfWeek: 1, weighInTime: '07:30',
+            emailDigestEnabled: true
+        };
+        $('notifBreakfastEn').checked = !!n.breakfastEnabled;
+        $('notifBreakfastTime').value = n.breakfastTime || '08:00';
+        $('notifSnackEn').checked = !!n.snackEnabled;
+        $('notifSnackTime').value = n.snackTime || '10:00';
+        $('notifLunchEn').checked = !!n.lunchEnabled;
+        $('notifLunchTime').value = n.lunchTime || '12:00';
+        $('notifDinnerEn').checked = !!n.dinnerEnabled;
+        $('notifDinnerTime').value = n.dinnerTime || '18:00';
+        $('notifWaterEn').checked = !!n.waterEnabled;
+        state._notifWaterTimes = Array.isArray(n.waterTimes) && n.waterTimes.length > 0 ? [...n.waterTimes] : ['12:00'];
+        renderNotifWaterTimes();
+        $('notifActivityEn').checked = !!n.activityEnabled;
+        $('notifActivityTime').value = n.activityTime || '19:00';
+        $('notifWeighEn').checked = !!n.weighInEnabled;
+        $('notifWeighDay').value = String(n.weighInDayOfWeek || 1);
+        $('notifWeighTime').value = n.weighInTime || '07:30';
+        $('notifEmailEn').checked = !!n.emailDigestEnabled;
+    }
+
+    function renderNotifWaterTimes() {
+        const list = state._notifWaterTimes || ['12:00'];
+        $('notifWaterTimesList').innerHTML = list.map((t, idx) => `
+            <div class="notif-row" style="padding: 4px 0; border-bottom: none;">
+                <span class="small muted">Напоминание #${idx + 1}</span>
+                <div class="notif-row__right">
+                    <input type="time" class="notif-time-input" data-water-time-idx="${idx}" value="${escapeHtml(t)}">
+                    ${list.length > 1 ? `<button type="button" class="btn btn--danger btn--sm" data-del-water-time="${idx}">×</button>` : ''}
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function collectNotificationPayload() {
+        const waterTimes = (state._notifWaterTimes || ['12:00'])
+            .map((t) => (t || '').trim())
+            .filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+        return {
+            breakfastEnabled: $('notifBreakfastEn').checked,
+            breakfastTime: $('notifBreakfastTime').value || '08:00',
+            snackEnabled: $('notifSnackEn').checked,
+            snackTime: $('notifSnackTime').value || '10:00',
+            lunchEnabled: $('notifLunchEn').checked,
+            lunchTime: $('notifLunchTime').value || '12:00',
+            dinnerEnabled: $('notifDinnerEn').checked,
+            dinnerTime: $('notifDinnerTime').value || '18:00',
+            waterEnabled: $('notifWaterEn').checked,
+            waterTimes: waterTimes.length > 0 ? [...new Set(waterTimes)] : ['12:00'],
+            activityEnabled: $('notifActivityEn').checked,
+            activityTime: $('notifActivityTime').value || '19:00',
+            weighInEnabled: $('notifWeighEn').checked,
+            weighInDayOfWeek: Number($('notifWeighDay').value) || 1,
+            weighInTime: $('notifWeighTime').value || '07:30',
+            emailDigestEnabled: $('notifEmailEn').checked
+        };
+    }
+
+    function notifyUser(title, body) {
+        if ('Notification' in window && Notification.permission === 'granted') {
+            try { new Notification(title, { body }); } catch (_) {}
+        }
+        showToast(`${title}: ${body}`);
+    }
+
+    function applyTheme(theme) {
+        const dark = theme === 'dark';
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        $('themeMoonIcon').classList.toggle('hidden', dark);
+        $('themeSunIcon').classList.toggle('hidden', !dark);
+        localStorage.setItem('caloriecalc_theme', dark ? 'dark' : 'light');
     }
 
     function renderCatalogSelectors() {
@@ -639,7 +764,7 @@
     function bindEvents() {
         $('themeToggleBtn').addEventListener('click', () => {
             const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-            document.documentElement.setAttribute('data-theme', next);
+            applyTheme(next);
         });
 
         $('tabLoginBtn').addEventListener('click', () => setAuthMode('login'));
@@ -777,25 +902,45 @@
             } catch (err) { showToast(err.message, true); }
         });
 
-        const addWater = async (amountMl) => {
+        const saveExactWaterMl = async (nextMl) => {
+            const safeMl = Math.max(0, Math.min(5000, Math.round(Number(nextMl) || 0)));
             try {
-                await apiFetch('/api/tracking/water', {
-                    method: 'POST',
-                    body: JSON.stringify({ dateIso: $('diaryDateInput').value || todayIso(), amountMl })
+                state.waterLogs = await apiFetch('/api/tracking/water', {
+                    method: 'PUT',
+                    body: JSON.stringify({ dateIso: $('diaryDateInput').value || todayIso(), amountMl: safeMl })
                 });
-                await refreshDayLogs();
+                renderWaterBalance();
             } catch (err) { showToast(err.message, true); }
         };
-        $('addWater250Btn').addEventListener('click', () => addWater(250));
-        $('addWater500Btn').addEventListener('click', () => addWater(500));
-        $('subWaterBtn').addEventListener('click', async () => {
-            if (state.waterLogs.length === 0) return;
-            const last = state.waterLogs[0];
-            try {
-                await apiFetch(`/api/tracking/water/${last.id}`, { method: 'DELETE' });
-                await refreshDayLogs();
-                showToast(`Отменено −${last.amountMl} мл воды`);
-            } catch (err) { showToast(err.message, true); }
+
+        $('subWaterBtn').addEventListener('click', () => {
+            saveExactWaterMl(Math.max(0, currentWaterTotalMl() - 250));
+        });
+        $('addWater250Btn').addEventListener('click', () => {
+            saveExactWaterMl(Math.min(5000, currentWaterTotalMl() + 250));
+        });
+        $('openWaterModalBtn').addEventListener('click', () => {
+            $('waterModalInput').value = String(currentWaterTotalMl());
+            $('waterEditModal').classList.remove('hidden');
+        });
+        $('closeWaterModalBtn').addEventListener('click', () => $('waterEditModal').classList.add('hidden'));
+        $('waterEditModal').addEventListener('click', (e) => {
+            if (e.target === $('waterEditModal')) $('waterEditModal').classList.add('hidden');
+        });
+        $('waterEditModal').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-water-delta]');
+            if (!btn) return;
+            const delta = Number(btn.getAttribute('data-water-delta')) || 0;
+            const cur = Number($('waterModalInput').value) || 0;
+            $('waterModalInput').value = String(Math.max(0, Math.min(5000, cur + delta)));
+        });
+        $('waterResetZeroBtn').addEventListener('click', () => {
+            $('waterModalInput').value = '0';
+        });
+        $('waterSaveModalBtn').addEventListener('click', async () => {
+            await saveExactWaterMl($('waterModalInput').value);
+            $('waterEditModal').classList.add('hidden');
+            showToast(`Вода обновлена: ${$('waterModalInput').value} мл`);
         });
 
         $('addMeasurementForm').addEventListener('submit', async (e) => {
@@ -821,11 +966,6 @@
                         thighCm: optNumber('measThighInput')
                     })
                 });
-                [
-                    'measWeightInput', 'measShouldersInput', 'measChestInput',
-                    'measArmsInput', 'measWaistInput', 'measAbdomenInput',
-                    'measHipsInput', 'measThighInput'
-                ].forEach((id) => { $(id).value = ''; });
                 await refreshAllData();
                 showToast('Замеры тела и вес сохранены в PostgreSQL');
             } catch (err) { showToast(err.message, true); }
@@ -994,6 +1134,51 @@
             } catch (err) { showToast(err.message, true); }
         });
 
+        $('notifAddWaterTimeBtn').addEventListener('click', () => {
+            const list = state._notifWaterTimes || ['12:00'];
+            if (list.length >= 12) return;
+            const lastHour = Number((list[list.length - 1] || '12:00').split(':')[0]) || 12;
+            const nextHour = String((lastHour + 2) % 24).padStart(2, '0');
+            list.push(`${nextHour}:00`);
+            state._notifWaterTimes = list;
+            renderNotifWaterTimes();
+        });
+        $('notifWaterTimesList').addEventListener('input', (e) => {
+            const inp = e.target.closest('[data-water-time-idx]');
+            if (!inp) return;
+            state._notifWaterTimes[Number(inp.getAttribute('data-water-time-idx'))] = inp.value;
+        });
+        $('notifWaterTimesList').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-del-water-time]');
+            if (!btn) return;
+            const idx = Number(btn.getAttribute('data-del-water-time'));
+            if (state._notifWaterTimes.length > 1) {
+                state._notifWaterTimes.splice(idx, 1);
+                renderNotifWaterTimes();
+            }
+        });
+        $('notifBrowserTestBtn').addEventListener('click', async () => {
+            if ('Notification' in window && Notification.permission === 'default') {
+                await Notification.requestPermission().catch(() => {});
+            }
+            notifyUser('CalorieCalc', 'Напоминания настроены и активны!');
+        });
+        $('notificationsForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                if ('Notification' in window && Notification.permission === 'default') {
+                    Notification.requestPermission().catch(() => {});
+                }
+                const payload = collectNotificationPayload();
+                state.notifications = await apiFetch('/api/notifications/preferences', {
+                    method: 'PUT',
+                    body: JSON.stringify(payload)
+                });
+                renderNotificationsForm();
+                showToast('Настройки уведомлений сохранены');
+            } catch (err) { showToast(err.message, true); }
+        });
+
         $('downloadXlsxBtn').addEventListener('click', () => downloadReport('xlsx'));
         $('downloadPdfBtn').addEventListener('click', () => downloadReport('pdf'));
         $('sendEmailBtn').addEventListener('click', async () => {
@@ -1055,8 +1240,40 @@
         });
     }
 
+    function startWebNotificationTicker() {
+        setInterval(() => {
+            const n = state.notifications;
+            if (!state.token || !n) return;
+            const now = new Date();
+            const hhMm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            const isoDay = now.getDay() === 0 ? 7 : now.getDay();
+            const stamp = `${todayIso()}_${hhMm}`;
+
+            const maybeFire = (key, title, body) => {
+                const fullKey = `${key}_${stamp}`;
+                if (state.firedNotifKeys.has(fullKey)) return;
+                state.firedNotifKeys.add(fullKey);
+                notifyUser(title, body);
+            };
+
+            if (n.breakfastEnabled && n.breakfastTime === hhMm) maybeFire('bf', 'Завтрак', 'Пора внести завтрак в дневник питания');
+            if (n.snackEnabled && n.snackTime === hhMm) maybeFire('sn', 'Перекус', 'Не забудьте отметить перекус');
+            if (n.lunchEnabled && n.lunchTime === hhMm) maybeFire('ln', 'Обед', 'Пора обедать — запишите приём пищи');
+            if (n.dinnerEnabled && n.dinnerTime === hhMm) maybeFire('dn', 'Ужин', 'Пора ужинать — запишите приём пищи');
+            if (n.waterEnabled && Array.isArray(n.waterTimes) && n.waterTimes.includes(hhMm)) {
+                maybeFire(`wt_${hhMm}`, 'Вода', 'Выпейте стакан воды (250 мл)');
+            }
+            if (n.activityEnabled && n.activityTime === hhMm) maybeFire('act', 'Активность', 'Время физической активности');
+            if (n.weighInEnabled && Number(n.weighInDayOfWeek) === isoDay && n.weighInTime === hhMm) {
+                maybeFire('wg', 'Вес', 'Время обновить вес и замеры тела');
+            }
+        }, 25000);
+    }
+
     async function bootstrap() {
+        applyTheme(localStorage.getItem('caloriecalc_theme') === 'dark' ? 'dark' : 'light');
         bindEvents();
+        startWebNotificationTicker();
         if (state.token) {
             try {
                 state.user = await apiFetch('/api/profile/me');

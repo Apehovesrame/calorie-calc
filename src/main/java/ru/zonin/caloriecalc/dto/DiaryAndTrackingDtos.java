@@ -2,6 +2,7 @@ package ru.zonin.caloriecalc.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import java.util.List;
 
 /**
  * DTO дневника питания, истории, трекера воды, замеров тела и e-mail уведомлений.
@@ -114,6 +115,16 @@ public final class DiaryAndTrackingDtos {
         int amountMl
     ) {}
 
+    @Schema(description = "Запрос установки точного суточного объёма воды")
+    public record SetWaterRequest(
+        @Schema(description = "Дата (yyyy-MM-dd)", example = "2026-11-29")
+        @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
+        String dateIso,
+        @Schema(description = "Итоговый объём воды за дату (0–5000 мл)", example = "1250")
+        @Min(0) @Max(5000)
+        int amountMl
+    ) {}
+
     @Schema(description = "Замер тела и веса")
     public record BodyMeasurementDto(
         Long id,
@@ -156,4 +167,37 @@ public final class DiaryAndTrackingDtos {
         @Schema(description = "Пояснение результата")
         String message
     ) {}
+
+    @Schema(description = "Настройки персональных напоминаний пользователя")
+    public record NotificationPreferencesDto(
+        boolean breakfastEnabled,
+        @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String breakfastTime,
+        boolean snackEnabled,
+        @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String snackTime,
+        boolean lunchEnabled,
+        @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String lunchTime,
+        boolean dinnerEnabled,
+        @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String dinnerTime,
+        boolean waterEnabled,
+        @NotEmpty @Size(min = 1, max = 12) List<@Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String> waterTimes,
+        boolean activityEnabled,
+        @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String activityTime,
+        boolean weighInEnabled,
+        @Min(1) @Max(7) int weighInDayOfWeek,
+        @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$") String weighInTime,
+        boolean emailDigestEnabled
+    ) {
+        public static NotificationPreferencesDto defaults(boolean emailDigestEnabled) {
+            return new NotificationPreferencesDto(
+                true, "08:00",
+                false, "10:00",
+                true, "12:00",
+                true, "18:00",
+                true, List.of("12:00"),
+                false, "19:00",
+                true, 1, "07:30",
+                emailDigestEnabled
+            );
+        }
+    }
 }
