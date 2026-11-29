@@ -27,7 +27,7 @@
 
     async function apiFetch(url, options = {}) {
         const headers = Object.assign({}, options.headers || {});
-        if (state.token) {
+        if (state.token && !url.startsWith('/api/auth/')) {
             headers['Authorization'] = `Bearer ${state.token}`;
         }
         if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
@@ -428,6 +428,15 @@
 
         $('tabLoginBtn').addEventListener('click', () => setAuthMode('login'));
         $('tabRegisterBtn').addEventListener('click', () => setAuthMode('register'));
+        $('togglePasswordBtn').addEventListener('click', () => {
+            const input = $('authPassword');
+            const isHidden = input.type === 'password';
+            input.type = isHidden ? 'text' : 'password';
+            $('eyeOpenIcon').classList.toggle('hidden', isHidden);
+            $('eyeClosedIcon').classList.toggle('hidden', !isHidden);
+            $('togglePasswordBtn').setAttribute('aria-label', isHidden ? 'Скрыть пароль' : 'Показать пароль');
+            $('togglePasswordBtn').setAttribute('title', isHidden ? 'Скрыть пароль' : 'Показать пароль');
+        });
         $('authForm').addEventListener('submit', handleAuthSubmit);
         $('logoutBtn').addEventListener('click', () => logout(true));
 

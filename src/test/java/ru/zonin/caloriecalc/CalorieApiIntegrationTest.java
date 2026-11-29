@@ -55,9 +55,13 @@ class CalorieApiIntegrationTest {
         mockMvc.perform(get("/swagger-ui/index.html"))
             .andExpect(status().isOk());
 
+        mockMvc.perform(get("/"))
+            .andExpect(status().isOk());
+
         mockMvc.perform(get("/index.html"))
             .andExpect(status().isOk())
-            .andExpect(content().string(containsString("CalorieCalc Web")));
+            .andExpect(content().string(containsString("CalorieCalc Web")))
+            .andExpect(content().string(containsString("togglePasswordBtn")));
 
         mockMvc.perform(get("/css/styles.css")).andExpect(status().isOk());
         mockMvc.perform(get("/js/app.js")).andExpect(status().isOk());
