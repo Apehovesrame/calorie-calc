@@ -263,7 +263,7 @@
 
                     <article class="card">
                         <div class="card__head">
-                            <h2>Справочник продуктов (на 100 г)</h2>
+                            <h2>Справочник продуктов</h2>
                             <input id="productSearchInput" type="search" class="input-compact" placeholder="Поиск продукта...">
                         </div>
                         <div class="row-wrap mt-xs" id="productCategoryFilterWrap">
@@ -275,9 +275,10 @@
                                 <tr>
                                     <th>Продукт</th>
                                     <th>Категория</th>
+                                    <th>Грамм</th>
                                     <th>Ккал</th>
                                     <th>Б / Ж / У</th>
-                                    <th>Порция</th>
+                                    <th></th>
                                 </tr>
                                 </thead>
                                 <tbody id="productsTableBody"></tbody>
@@ -288,15 +289,11 @@
 
                 <div class="stack">
                     <article class="card">
-                        <h2>Конструктор рецептов</h2>
+                        <h2>Создать рецепт</h2>
                         <form id="recipeBuilderForm" class="stack-sm" novalidate>
                             <div class="field">
                                 <label for="recNameInput">Название блюда</label>
                                 <input id="recNameInput" type="text" placeholder="Боул с курицей и рисом" required>
-                            </div>
-                            <div class="field">
-                                <label for="recDescInput">Описание приготовления</label>
-                                <textarea id="recDescInput" rows="2" placeholder="Смешать ингредиенты..."></textarea>
                             </div>
                             <div class="row-2">
                                 <div class="field">
@@ -308,13 +305,38 @@
                                     <input id="recTimeInput" type="number" min="1" max="300" value="20" required>
                                 </div>
                             </div>
-                            <div class="card__head">
-                                <strong>Ингредиенты</strong>
-                                <button type="button" id="addBuilderIngBtn" class="btn btn--outline btn--sm">+ Ингредиент</button>
+                            <div class="card__head" style="margin-bottom:4px">
+                                <div>
+                                    <strong>Ингредиенты для рецепта</strong>
+                                    <div class="muted small">Добавляйте продукты через поиск, недавнее или избранное</div>
+                                </div>
+                                <button type="button" id="addBuilderIngBtn" class="btn btn--outline">+ Добавить</button>
                             </div>
                             <div id="builderIngredientsWrap" class="stack-xs"></div>
-                            <div id="builderPreviewBox" class="pill-box">Предрасчёт: 0 ккал • 0 г</div>
-                            <button type="submit" class="btn btn--primary btn--full">Сохранить блюдо в коллекцию</button>
+
+                            <div class="builder-kbju-box">
+                                <div class="card__head" style="margin-bottom:8px">
+                                    <strong id="builderWeightLabel">Вес готового блюда: 0 г</strong>
+                                    <div class="segmented segmented--mini" id="builderKcalModeSwitch">
+                                        <button type="button" class="segmented__btn active" data-kbju-mode="total">Всего</button>
+                                        <button type="button" class="segmented__btn" data-kbju-mode="per100">100 г</button>
+                                    </div>
+                                </div>
+                                <div id="builderPreviewBox" class="builder-kbju-card">
+                                    <div class="builder-kbju-kcal">0 ккал</div>
+                                    <div class="builder-kbju-macros">
+                                        <div class="metric-tile"><div class="metric-tile__label">Белки</div><div class="metric-tile__value">0 г</div></div>
+                                        <div class="metric-tile"><div class="metric-tile__label">Жиры</div><div class="metric-tile__value">0 г</div></div>
+                                        <div class="metric-tile"><div class="metric-tile__label">Углеводы</div><div class="metric-tile__value">0 г</div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="field">
+                                <label for="recDescInput">Пошаговое приготовление (не обязательно)</label>
+                                <textarea id="recDescInput" rows="2" placeholder="Распишите рецепт пошагово..."></textarea>
+                            </div>
+                            <button type="submit" class="btn btn--primary btn--full">Сохранить</button>
                         </form>
                     </article>
                 </div>
@@ -680,6 +702,30 @@
             <div class="water-modal__actions">
                 <button type="button" id="waterResetZeroBtn" class="water-circle-btn" title="Сбросить к 0">0</button>
                 <button type="button" id="waterSaveModalBtn" class="water-circle-btn water-circle-btn--confirm" title="Сохранить">✓</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ ИНГРЕДИЕНТА В РЕЦЕПТ (Недавнее / Избранное / Поиск) -->
+    <div id="ingPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ingPickerTitle">
+        <div class="modal-card stack-sm">
+            <div class="card__head">
+                <h2 id="ingPickerTitle">Добавить в рецепт</h2>
+                <button id="closeIngPickerBtn" type="button" class="btn btn--outline btn--sm">✕</button>
+            </div>
+            <input id="ingPickerSearchInput" type="search" placeholder="Поиск ингредиентов...">
+            <div class="nav-tabs" style="margin-bottom:4px" id="ingPickerTabBar">
+                <button type="button" class="nav-tab active" data-ing-tab="recent">Недавнее</button>
+                <button type="button" class="nav-tab" data-ing-tab="favorites">Избранное</button>
+                <button type="button" class="nav-tab" data-ing-tab="catalog">Справочник</button>
+            </div>
+            <div id="ingPickerItemsList" class="picker-list"></div>
+            <div id="ingPickerConfirmBox" class="pill-box stack-xs hidden">
+                <div id="ingPickerSelectedLabel" class="small"></div>
+                <div class="row-2">
+                    <input id="ingPickerWeightInput" type="number" min="1" max="5000" step="1" value="100" placeholder="Масса (г)">
+                    <button id="ingPickerConfirmBtn" type="button" class="btn btn--primary">Добавить в рецепт</button>
+                </div>
             </div>
         </div>
     </div>

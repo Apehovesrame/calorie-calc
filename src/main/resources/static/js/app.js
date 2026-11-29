@@ -19,10 +19,17 @@
         notifications: null,
         historyItems: [],
         builderRows: [],
+        builderKbjuMode: 'total',
+        favoriteProductIds: JSON.parse(localStorage.getItem('caloriecalc_fav_products') || '[]'),
+        recentProductIds: JSON.parse(localStorage.getItem('caloriecalc_recent_products') || '[]'),
         expandedMeals: { BREAKFAST: true, LUNCH: true, DINNER: true, SNACK: true },
         picker: {
             mealType: 'BREAKFAST',
             tab: 'products',
+            selected: null
+        },
+        ingPicker: {
+            tab: 'recent',
             selected: null
         },
         firedNotifKeys: new Set()
@@ -185,9 +192,6 @@
         renderProfileForm();
         renderMeasurements(true);
         renderNotificationsForm();
-        if (state.builderRows.length === 0 && products.length > 0) {
-            state.builderRows = [{ productId: products[0].id, weightGrams: products[0].defaultServingG || 100 }];
-        }
         renderBuilderRows();
         if (profile.role === 'ADMIN') {
             await refreshAdminUsers();
@@ -564,22 +568,65 @@
         $('admProdCat').innerHTML = prodCats.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
     }
 
+    function toggleFavoriteProduct(productId) {
+        const id = Number(productId);
+        const set = new Set((state.favoriteProductIds || []).map(Number));
+        if (set.has(id)) set.delete(id); else set.add(id);
+        state.favoriteProductIds = [...set];
+        localStorage.setItem('caloriecalc_fav_products', JSON.stringify(state.favoriteProductIds));
+        renderProductsTable();
+        if (!$('ingPickerModal').classList.contains('hidden')) renderIngPickerItems();
+    }
+
+    function recordRecentProduct(productId) {
+        const id = Number(productId);
+        const next = [id, ...(state.recentProductIds || []).map(Number).filter((x) => x !== id)].slice(0, 20);
+        state.recentProductIds = next;
+        localStorage.setItem('caloriecalc_recent_products', JSON.stringify(next));
+    }
+
+    function getRecentIngredientProducts() {
+        const ids = [];
+        (state.recentProductIds || []).forEach((id) => ids.push(Number(id)));
+        (state.historyItems || []).forEach((h) => {
+            if (h.itemType === 'PRODUCT' && h.productId) ids.push(Number(h.productId));
+        });
+        const seen = new Set();
+        const result = [];
+        ids.forEach((id) => {
+            if (seen.has(id)) return;
+            const prod = state.products.find((p) => Number(p.id) === id);
+            if (prod) {
+                seen.add(id);
+                result.push(prod);
+            }
+        });
+        return result;
+    }
+
     function renderProductsTable() {
         const query = ($('productSearchInput').value || '').trim().toLowerCase();
         const catId = $('productCategoryFilter').value;
+        const favSet = new Set((state.favoriteProductIds || []).map(Number));
         const filtered = state.products.filter((p) =>
             (!catId || String(p.categoryId) === catId) &&
             (!query || p.name.toLowerCase().includes(query))
         );
-        $('productsTableBody').innerHTML = filtered.map((p) => `
+        $('productsTableBody').innerHTML = filtered.map((p) => {
+            const isFav = favSet.has(Number(p.id));
+            return `
             <tr>
                 <td><strong>${escapeHtml(p.name)}</strong></td>
                 <td>${escapeHtml(p.categoryName || '')}</td>
+                <td>100 г</td>
                 <td>${p.caloriesPer100g}</td>
                 <td>${p.proteinPer100g} / ${p.fatPer100g} / ${p.carbsPer100g}</td>
-                <td>${p.defaultServingG} г</td>
+                <td>
+                    <button type="button" class="fav-star-btn ${isFav ? 'is-fav' : ''}" data-fav-product="${p.id}" title="В избранное">${isFav ? '★' : '☆'}</button>
+                </td>
             </tr>
-        `).join('') || '<tr><td colspan="5" class="muted">Ничего не найдено</td></tr>';
+        `;
+        }).join('') || '<tr><td colspan="6" class="muted">Ничего не найдено</td></tr>';
     }
 
     function renderRecipes() {
@@ -607,30 +654,128 @@
 
     function renderBuilderRows() {
         const wrap = $('builderIngredientsWrap');
-        wrap.innerHTML = state.builderRows.map((row, idx) => `
-            <div class="builder-ing-row">
-                <select data-ing-idx="${idx}" class="builder-prod-select">
-                    ${state.products.map((p) => `<option value="${p.id}" ${p.id === row.productId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
-                </select>
-                <input type="number" min="1" max="5000" step="1" value="${row.weightGrams}" data-ing-grams="${idx}">
-                <button type="button" class="btn btn--danger btn--sm" data-ing-remove="${idx}">×</button>
-            </div>
-        `).join('');
+        if (state.builderRows.length === 0) {
+            wrap.innerHTML = '<div class="muted small">Давайте добавим продукты в ваше блюдо</div>';
+            updateBuilderPreview();
+            return;
+        }
+        wrap.innerHTML = state.builderRows.map((row, idx) => {
+            const p = state.products.find((item) => Number(item.id) === Number(row.productId));
+            const g = Number(row.weightGrams) || 0;
+            const kcal = p ? ((p.caloriesPer100g * g) / 100).toFixed(0) : '0';
+            return `
+                <div class="builder-ing-card">
+                    <div>
+                        <div><strong>${escapeHtml(p?.name || 'Продукт')}</strong></div>
+                        <div class="small muted">${kcal} ккал</div>
+                    </div>
+                    <input type="number" min="1" max="5000" step="1" value="${row.weightGrams}" data-ing-grams="${idx}" title="Масса (г)">
+                    <button type="button" class="btn btn--danger btn--sm" data-ing-remove="${idx}">×</button>
+                </div>
+            `;
+        }).join('');
         updateBuilderPreview();
     }
 
     function updateBuilderPreview() {
         let totalW = 0;
         let totalCal = 0;
+        let totalP = 0;
+        let totalF = 0;
+        let totalC = 0;
         state.builderRows.forEach((row) => {
-            const p = state.products.find((item) => item.id === Number(row.productId));
+            const p = state.products.find((item) => Number(item.id) === Number(row.productId));
             const g = Number(row.weightGrams) || 0;
             if (p && g > 0) {
+                const factor = g / 100;
                 totalW += g;
-                totalCal += (p.caloriesPer100g * g) / 100;
+                totalCal += p.caloriesPer100g * factor;
+                totalP += p.proteinPer100g * factor;
+                totalF += p.fatPer100g * factor;
+                totalC += p.carbsPer100g * factor;
             }
         });
-        $('builderPreviewBox').textContent = `Предрасчёт: ${totalCal.toFixed(1)} ккал • ${totalW.toFixed(0)} г`;
+        $('builderWeightLabel').textContent = `Вес готового блюда: ${Math.round(totalW)} г`;
+        document.querySelectorAll('#builderKcalModeSwitch .segmented__btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-kbju-mode') === state.builderKbjuMode);
+        });
+        const scale = state.builderKbjuMode === 'per100' && totalW > 0 ? (100 / totalW) : 1;
+        const showCal = Math.round(totalCal * scale);
+        const showP = (totalP * scale).toFixed(1);
+        const showF = (totalF * scale).toFixed(1);
+        const showC = (totalC * scale).toFixed(1);
+        $('builderPreviewBox').innerHTML = `
+            <div class="builder-kbju-kcal">${showCal} ккал</div>
+            <div class="builder-kbju-macros">
+                <div class="metric-tile"><div class="metric-tile__label">Белки</div><div class="metric-tile__value">${showP} г</div></div>
+                <div class="metric-tile"><div class="metric-tile__label">Жиры</div><div class="metric-tile__value">${showF} г</div></div>
+                <div class="metric-tile"><div class="metric-tile__label">Углеводы</div><div class="metric-tile__value">${showC} г</div></div>
+            </div>
+        `;
+    }
+
+    function openIngPickerModal() {
+        const recent = getRecentIngredientProducts();
+        state.ingPicker.tab = recent.length > 0 ? 'recent' : 'catalog';
+        state.ingPicker.selected = null;
+        $('ingPickerSearchInput').value = '';
+        $('ingPickerConfirmBox').classList.add('hidden');
+        $('ingPickerModal').classList.remove('hidden');
+        renderIngPickerItems();
+    }
+
+    function renderIngPickerItems() {
+        const q = ($('ingPickerSearchInput').value || '').trim().toLowerCase();
+        const tab = state.ingPicker.tab;
+        const favSet = new Set((state.favoriteProductIds || []).map(Number));
+
+        document.querySelectorAll('#ingPickerTabBar .nav-tab').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-ing-tab') === tab);
+        });
+
+        let pool = state.products;
+        if (!q) {
+            if (tab === 'recent') {
+                pool = getRecentIngredientProducts();
+            } else if (tab === 'favorites') {
+                pool = state.products.filter((p) => favSet.has(Number(p.id)));
+            }
+        } else {
+            if (tab === 'favorites') {
+                const favMatches = state.products.filter((p) => favSet.has(Number(p.id)) && p.name.toLowerCase().includes(q));
+                pool = favMatches.length > 0 ? favMatches : state.products.filter((p) => p.name.toLowerCase().includes(q));
+            } else {
+                pool = state.products.filter((p) => p.name.toLowerCase().includes(q));
+            }
+        }
+
+        const listEl = $('ingPickerItemsList');
+        if (pool.length === 0) {
+            const msg = tab === 'recent'
+                ? 'Недавних ингредиентов пока нет — перейдите во вкладку «Справочник» или введите название в поиск.'
+                : tab === 'favorites'
+                    ? 'Нет избранных продуктов. Нажмите ☆ на любом продукте, чтобы добавить в избранное.'
+                    : 'Ничего не найдено.';
+            listEl.innerHTML = `<div class="muted small" style="padding:12px 4px">${msg}</div>`;
+            listEl._rows = [];
+            return;
+        }
+
+        listEl.innerHTML = pool.slice(0, 60).map((p, idx) => {
+            const isSel = state.ingPicker.selected && Number(state.ingPicker.selected.id) === Number(p.id);
+            const isFav = favSet.has(Number(p.id));
+            return `
+                <div class="picker-item ${isSel ? 'selected' : ''}" data-ing-pick-idx="${idx}">
+                    <div style="flex:1">
+                        <div><strong>${escapeHtml(p.name)}</strong></div>
+                        <div class="small muted">${p.caloriesPer100g} ккал / 100 г • Б ${p.proteinPer100g} / Ж ${p.fatPer100g} / У ${p.carbsPer100g}</div>
+                    </div>
+                    <button type="button" class="fav-star-btn ${isFav ? 'is-fav' : ''}" data-picker-fav="${p.id}" title="Избранное">${isFav ? '★' : '☆'}</button>
+                    <span class="pill">+</span>
+                </div>
+            `;
+        }).join('');
+        listEl._rows = pool.slice(0, 60);
     }
 
     function computeUserMacroPercents(u) {
@@ -983,6 +1128,10 @@
 
         $('productSearchInput').addEventListener('input', renderProductsTable);
         $('productCategoryFilter').addEventListener('change', renderProductsTable);
+        $('productsTableBody').addEventListener('click', (e) => {
+            const favBtn = e.target.closest('[data-fav-product]');
+            if (favBtn) toggleFavoriteProduct(favBtn.getAttribute('data-fav-product'));
+        });
         $('onlyFavFilter').addEventListener('change', renderRecipes);
 
         $('recipesList').addEventListener('click', async (e) => {
@@ -1004,29 +1153,80 @@
             }
         });
 
-        $('addBuilderIngBtn').addEventListener('click', () => {
-            if (state.products.length === 0) return;
-            state.builderRows.push({ productId: state.products[0].id, weightGrams: 100 });
+        $('addBuilderIngBtn').addEventListener('click', openIngPickerModal);
+        $('closeIngPickerBtn').addEventListener('click', () => $('ingPickerModal').classList.add('hidden'));
+        $('ingPickerModal').addEventListener('click', (e) => {
+            if (e.target === $('ingPickerModal')) $('ingPickerModal').classList.add('hidden');
+        });
+        $('ingPickerTabBar').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-ing-tab]');
+            if (!btn) return;
+            state.ingPicker.tab = btn.getAttribute('data-ing-tab');
+            state.ingPicker.selected = null;
+            $('ingPickerConfirmBox').classList.add('hidden');
+            renderIngPickerItems();
+        });
+        $('ingPickerSearchInput').addEventListener('input', renderIngPickerItems);
+        $('ingPickerItemsList').addEventListener('click', (e) => {
+            const favBtn = e.target.closest('[data-picker-fav]');
+            if (favBtn) {
+                e.stopPropagation();
+                toggleFavoriteProduct(favBtn.getAttribute('data-picker-fav'));
+                return;
+            }
+            const row = e.target.closest('[data-ing-pick-idx]');
+            if (!row) return;
+            const rows = $('ingPickerItemsList')._rows || [];
+            const prod = rows[Number(row.getAttribute('data-ing-pick-idx'))];
+            if (!prod) return;
+            state.ingPicker.selected = prod;
+            $('ingPickerSelectedLabel').textContent = `Ингредиент: ${prod.name}`;
+            $('ingPickerWeightInput').value = prod.defaultServingG || 100;
+            $('ingPickerConfirmBox').classList.remove('hidden');
+            renderIngPickerItems();
+        });
+        $('ingPickerConfirmBtn').addEventListener('click', () => {
+            const prod = state.ingPicker.selected;
+            const grams = Number($('ingPickerWeightInput').value.replace(',', '.'));
+            if (!prod || !Number.isFinite(grams) || grams < 1 || grams > 5000) {
+                showToast('Укажите массу ингредиента от 1 до 5000 г', true);
+                return;
+            }
+            const existing = state.builderRows.find((r) => Number(r.productId) === Number(prod.id));
+            if (existing) {
+                existing.weightGrams = grams;
+            } else {
+                state.builderRows.push({ productId: Number(prod.id), weightGrams: grams });
+            }
+            recordRecentProduct(prod.id);
+            $('ingPickerModal').classList.add('hidden');
             renderBuilderRows();
         });
 
-        $('builderIngredientsWrap').addEventListener('change', (e) => {
-            const sel = e.target.closest('.builder-prod-select');
-            if (sel) {
-                state.builderRows[Number(sel.getAttribute('data-ing-idx'))].productId = Number(sel.value);
-                updateBuilderPreview();
-            }
+        $('builderKcalModeSwitch').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-kbju-mode]');
+            if (!btn) return;
+            state.builderKbjuMode = btn.getAttribute('data-kbju-mode');
+            updateBuilderPreview();
         });
+
         $('builderIngredientsWrap').addEventListener('input', (e) => {
             const inp = e.target.closest('[data-ing-grams]');
             if (inp) {
-                state.builderRows[Number(inp.getAttribute('data-ing-grams'))].weightGrams = Number(inp.value);
-                updateBuilderPreview();
+                const idx = Number(inp.getAttribute('data-ing-grams'));
+                if (state.builderRows[idx]) {
+                    const g = Number(inp.value) || 0;
+                    state.builderRows[idx].weightGrams = g;
+                    const p = state.products.find((item) => Number(item.id) === Number(state.builderRows[idx].productId));
+                    const kcalEl = inp.closest('.builder-ing-card')?.querySelector('.muted');
+                    if (kcalEl && p) kcalEl.textContent = `${((p.caloriesPer100g * g) / 100).toFixed(0)} ккал`;
+                    updateBuilderPreview();
+                }
             }
         });
         $('builderIngredientsWrap').addEventListener('click', (e) => {
             const btn = e.target.closest('[data-ing-remove]');
-            if (btn && state.builderRows.length > 1) {
+            if (btn) {
                 state.builderRows.splice(Number(btn.getAttribute('data-ing-remove')), 1);
                 renderBuilderRows();
             }
@@ -1037,6 +1237,10 @@
             const name = $('recNameInput').value.trim();
             if (name.length < 2) {
                 showToast('Введите название блюда (минимум 2 символа)', true);
+                return;
+            }
+            if (state.builderRows.length === 0) {
+                showToast('Добавьте хотя бы один ингредиент через кнопку «+ Добавить»', true);
                 return;
             }
             try {
@@ -1056,6 +1260,7 @@
                 });
                 $('recNameInput').value = '';
                 $('recDescInput').value = '';
+                state.builderRows = [];
                 await refreshAllData();
                 showToast('Блюдо создано, КБЖУ рассчитаны автоматически');
             } catch (err) { showToast(err.message, true); }

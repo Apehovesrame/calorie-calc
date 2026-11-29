@@ -816,6 +816,66 @@ input:focus, select:focus, textarea:focus {
     transform: translateX(20px);
 }
 
+.segmented--mini {
+    margin: 0;
+    min-width: 170px;
+}
+
+.segmented--mini .segmented__btn {
+    padding: 5px 10px;
+    font-size: 0.85rem;
+}
+
+.builder-kbju-box {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+    background: var(--bg);
+}
+
+.builder-kbju-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.builder-kbju-kcal {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--primary);
+}
+
+.builder-kbju-macros {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.builder-ing-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px auto;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+}
+
+.fav-star-btn {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-size: 1.15rem;
+    line-height: 1;
+    padding: 4px 6px;
+    color: var(--muted);
+}
+
+.fav-star-btn.is-fav {
+    color: #f59e0b;
+}
+
 .bmi-header-line {
     display: flex;
     align-items: baseline;
