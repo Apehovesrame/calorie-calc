@@ -93,18 +93,28 @@ public class CatalogAndRecipeService {
 
     @Transactional
     public CatalogDtos.ProductDto importProductByBarcode(Long userId, CatalogDtos.ImportBarcodeProductRequest req) {
-        String cleanBarcode = req.barcode().trim();
-        var existing = productRepository.findFirstByBarcode(cleanBarcode);
-        if (existing.isPresent()) {
-            return toProductDto(existing.get());
+        String cleanBarcode = req.barcode() == null ? "" : req.barcode().trim();
+        if (!cleanBarcode.isEmpty()) {
+            var existingByBarcode = productRepository.findFirstByBarcode(cleanBarcode);
+            if (existingByBarcode.isPresent()) {
+                return toProductDto(existingByBarcode.get());
+            }
         }
-        CategoryEntity category = (req.categoryId() != null)
-            ? findCategory(req.categoryId(), CategoryType.PRODUCT)
-            : categoryRepository.findAllByTypeOrderByNameAsc(CategoryType.PRODUCT).stream().findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Категории продуктов не найдены"));
+        String cleanName = req.name().trim();
+        var existingByName = productRepository.findFirstByNameIgnoreCase(cleanName);
+        if (existingByName.isPresent()) {
+            ProductEntity entity = existingByName.get();
+            if (!cleanBarcode.isEmpty() && (entity.getBarcode() == null || entity.getBarcode().isBlank())) {
+                entity.setBarcode(cleanBarcode);
+                entity = productRepository.save(entity);
+            }
+            return toProductDto(entity);
+        }
+
+        CategoryEntity category = resolveProductCategory(req.categoryId(), req.categoryName());
 
         ProductEntity entity = new ProductEntity();
-        entity.setName(req.name().trim());
+        entity.setName(cleanName);
         entity.setCategory(category);
         entity.setCaloriesPer100g(nutritionService.round1(req.caloriesPer100g()));
         entity.setProteinPer100g(nutritionService.round1(req.proteinPer100g()));
@@ -112,10 +122,27 @@ public class CatalogAndRecipeService {
         entity.setCarbsPer100g(nutritionService.round1(req.carbsPer100g()));
         entity.setFiberPer100g(nutritionService.round1(req.fiberPer100g()));
         entity.setDefaultServingG(req.defaultServingG() != null ? req.defaultServingG() : 100);
-        entity.setBarcode(cleanBarcode);
+        entity.setBarcode(cleanBarcode.isEmpty() ? null : cleanBarcode);
         entity.setVerified(false);
         entity.setCreatedByUserId(userId);
         return toProductDto(productRepository.save(entity));
+    }
+
+    private CategoryEntity resolveProductCategory(Long categoryId, String categoryName) {
+        if (categoryId != null) {
+            return findCategory(categoryId, CategoryType.PRODUCT);
+        }
+        List<CategoryEntity> allProductCats = categoryRepository.findAllByTypeOrderByNameAsc(CategoryType.PRODUCT);
+        if (categoryName != null && !categoryName.isBlank()) {
+            String target = categoryName.trim();
+            for (CategoryEntity cat : allProductCats) {
+                if (cat.getName().equalsIgnoreCase(target)) {
+                    return cat;
+                }
+            }
+        }
+        return allProductCats.stream().findFirst()
+            .orElseThrow(() -> new ResourceNotFoundException("Категории продуктов не найдены"));
     }
 
     @Transactional

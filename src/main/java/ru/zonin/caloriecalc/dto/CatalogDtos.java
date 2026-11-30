@@ -81,9 +81,9 @@ public final class CatalogDtos {
         }
     }
 
-    @Schema(description = "Импорт продукта по штрихкоду (из Open Food Facts или сканера)")
+    @Schema(description = "Импорт продукта из Open Food Facts / по штрихкоду")
     public record ImportBarcodeProductRequest(
-        @NotBlank @Size(min = 4, max = 64)
+        @Size(max = 64)
         String barcode,
         @NotBlank @Size(min = 2, max = 120)
         String name,
@@ -99,7 +99,31 @@ public final class CatalogDtos {
         @DecimalMin("0.0") @DecimalMax("100.0")
         double fiberPer100g,
         @Min(1) @Max(2000)
-        Integer defaultServingG
+        Integer defaultServingG,
+        @Size(max = 100)
+        String categoryName
+    ) {
+        public ImportBarcodeProductRequest(
+            String barcode, String name, Long categoryId,
+            double caloriesPer100g, double proteinPer100g, double fatPer100g,
+            double carbsPer100g, double fiberPer100g, Integer defaultServingG
+        ) {
+            this(barcode, name, categoryId, caloriesPer100g, proteinPer100g, fatPer100g, carbsPer100g, fiberPer100g, defaultServingG, null);
+        }
+    }
+
+    @Schema(description = "Результат поиска продукта во внешней базе Open Food Facts (на 100 г)")
+    public record ExternalFoodItemDto(
+        String barcode,
+        String name,
+        String brand,
+        String categoryName,
+        double caloriesPer100g,
+        double proteinPer100g,
+        double fatPer100g,
+        double carbsPer100g,
+        double fiberPer100g,
+        int defaultServingG
     ) {}
 
     @Schema(description = "Ингредиент в составе рецепта")

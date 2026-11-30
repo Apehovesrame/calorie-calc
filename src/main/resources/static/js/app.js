@@ -26,14 +26,18 @@
         favoriteProductIds: JSON.parse(localStorage.getItem('caloriecalc_fav_products') || '[]'),
         recentProductIds: JSON.parse(localStorage.getItem('caloriecalc_recent_products') || '[]'),
         activeMealDetail: null,
+        modalZIndex: 80,
+        catalogOffRows: [],
         picker: {
             mealType: 'BREAKFAST',
             tab: 'products',
-            selected: null
+            selected: null,
+            externalRows: []
         },
         ingPicker: {
             tab: 'recent',
-            selected: null
+            selected: null,
+            externalRows: []
         },
         copyModal: {
             mode: 'COPY',
@@ -389,10 +393,48 @@
         applyDiaryVisibility();
     }
 
+    function bringModalToFront(modalEl) {
+        if (!modalEl) return;
+        state.modalZIndex = Math.max(80, Number(state.modalZIndex) || 80) + 1;
+        modalEl.style.zIndex = String(state.modalZIndex);
+    }
+
+    async function searchOpenFoodFactsByName(query) {
+        const clean = (query || '').trim();
+        if (clean.length < 2) {
+            throw new Error('Введите минимум 2 символа для поиска в Open Food Facts');
+        }
+        return await apiFetch(`/api/products/external-search?query=${encodeURIComponent(clean)}`);
+    }
+
+    async function importExternalProduct(ext) {
+        const prod = await apiFetch('/api/products/import-barcode', {
+            method: 'POST',
+            body: JSON.stringify({
+                barcode: ext.barcode || null,
+                name: ext.name,
+                categoryName: ext.categoryName || null,
+                caloriesPer100g: Math.max(0, Math.min(950, Number(ext.caloriesPer100g) || 0)),
+                proteinPer100g: Math.max(0, Math.min(100, Number(ext.proteinPer100g) || 0)),
+                fatPer100g: Math.max(0, Math.min(100, Number(ext.fatPer100g) || 0)),
+                carbsPer100g: Math.max(0, Math.min(100, Number(ext.carbsPer100g) || 0)),
+                fiberPer100g: Math.max(0, Math.min(100, Number(ext.fiberPer100g) || 0)),
+                defaultServingG: Math.max(1, Math.min(2000, Number(ext.defaultServingG) || 100))
+            })
+        });
+        const idx = state.products.findIndex((p) => Number(p.id) === Number(prod.id));
+        if (idx >= 0) state.products[idx] = prod;
+        else state.products.unshift(prod);
+        renderProductsTable();
+        return prod;
+    }
+
     function openMealDetail(mealType) {
         state.activeMealDetail = mealType;
         $('mealDetailMenu').classList.add('hidden');
-        $('mealDetailModal').classList.remove('hidden');
+        const modal = $('mealDetailModal');
+        modal.classList.remove('hidden');
+        bringModalToFront(modal);
         renderMealDetailModal();
     }
 
@@ -491,7 +533,9 @@
                 <div class="small muted">Шкала: 85–100 Отлично • 65–84 Хорошо • 40–64 Удовлетворительно • 0–39 Нужно скорректировать.</div>
             `;
         }
-        $('scoreDetailModal').classList.remove('hidden');
+        const modal = $('scoreDetailModal');
+        modal.classList.remove('hidden');
+        bringModalToFront(modal);
     }
 
     function renderInsights() {
@@ -561,10 +605,13 @@
         const mealObj = MEALS.find((m) => m.type === mealType) || MEALS[0];
         state.picker.mealType = mealObj.type;
         state.picker.selected = null;
+        state.picker.externalRows = [];
         $('pickerModalTitle').textContent = `Добавить в «${mealObj.title}»`;
         $('pickerSearchInput').value = '';
         $('pickerConfirmBox').classList.add('hidden');
-        $('foodPickerModal').classList.remove('hidden');
+        const modal = $('foodPickerModal');
+        modal.classList.remove('hidden');
+        bringModalToFront(modal);
         renderPickerItems();
     }
 
@@ -624,11 +671,16 @@
         }
 
         const listEl = $('pickerItemsList');
-        if (rows.length === 0) {
-            listEl.innerHTML = `<div class="muted small">Ничего не найдено в разделе.</div>`;
+        const extRows = tab === 'products' ? (state.picker.externalRows || []) : [];
+        if (rows.length === 0 && extRows.length === 0) {
+            listEl.innerHTML = tab === 'products' && q.length >= 2
+                ? `<div class="muted small">В локальном справочнике ничего не найдено. Нажмите <strong>«База OFF»</strong> выше, чтобы подтянуть «${escapeHtml(q)}» из Open Food Facts.</div>`
+                : `<div class="muted small">Ничего не найдено в разделе.</div>`;
+            listEl._currentRows = [];
+            listEl._extRows = [];
             return;
         }
-        listEl.innerHTML = rows.map((r, idx) => {
+        const localHtml = rows.map((r, idx) => {
             const isSel = state.picker.selected && state.picker.selected.itemType === r.itemType && state.picker.selected.id === r.id;
             return `
                 <button type="button" class="picker-item ${isSel ? 'selected' : ''}" data-pick-idx="${idx}">
@@ -640,7 +692,18 @@
                 </button>
             `;
         }).join('');
+        const offHtml = extRows.map((ext, idx) => `
+            <button type="button" class="picker-item picker-item--off" data-pick-off-idx="${idx}">
+                <div>
+                    <div><strong>${escapeHtml(ext.name)}</strong></div>
+                    <div class="small muted">Open Food Facts • ${ext.caloriesPer100g} ккал/100 г • Б ${ext.proteinPer100g} / Ж ${ext.fatPer100g} / У ${ext.carbsPer100g}${ext.barcode ? ` • ${escapeHtml(ext.barcode)}` : ''}</div>
+                </div>
+                <span class="pill">+ Импорт</span>
+            </button>
+        `).join('');
+        listEl.innerHTML = localHtml + offHtml;
         listEl._currentRows = rows;
+        listEl._extRows = extRows;
     }
 
     function getMergedLatestMeasurements() {
@@ -1260,9 +1323,12 @@
         const recent = getRecentIngredientProducts();
         state.ingPicker.tab = recent.length > 0 ? 'recent' : 'catalog';
         state.ingPicker.selected = null;
+        state.ingPicker.externalRows = [];
         $('ingPickerSearchInput').value = '';
         $('ingPickerConfirmBox').classList.add('hidden');
-        $('ingPickerModal').classList.remove('hidden');
+        const modal = $('ingPickerModal');
+        modal.classList.remove('hidden');
+        bringModalToFront(modal);
         renderIngPickerItems();
     }
 
@@ -1292,18 +1358,20 @@
         }
 
         const listEl = $('ingPickerItemsList');
-        if (pool.length === 0) {
+        const extRows = state.ingPicker.externalRows || [];
+        if (pool.length === 0 && extRows.length === 0) {
             const msg = tab === 'recent'
                 ? 'Недавних ингредиентов пока нет — перейдите во вкладку «Справочник» или введите название в поиск.'
                 : tab === 'favorites'
                     ? 'Нет избранных продуктов. Нажмите ☆ на любом продукте, чтобы добавить в избранное.'
-                    : 'Ничего не найдено.';
+                    : 'Ничего не найдено. Нажмите «База OFF» для поиска в Open Food Facts.';
             listEl.innerHTML = `<div class="muted small" style="padding:12px 4px">${msg}</div>`;
             listEl._rows = [];
+            listEl._extRows = [];
             return;
         }
 
-        listEl.innerHTML = pool.slice(0, 60).map((p, idx) => {
+        const localHtml = pool.slice(0, 60).map((p, idx) => {
             const isSel = state.ingPicker.selected && Number(state.ingPicker.selected.id) === Number(p.id);
             const isFav = favSet.has(Number(p.id));
             return `
@@ -1317,7 +1385,18 @@
                 </div>
             `;
         }).join('');
+        const offHtml = extRows.map((ext, idx) => `
+            <div class="picker-item picker-item--off" data-ing-off-idx="${idx}">
+                <div style="flex:1">
+                    <div><strong>${escapeHtml(ext.name)}</strong></div>
+                    <div class="small muted">Open Food Facts • ${ext.caloriesPer100g} ккал/100 г • Б ${ext.proteinPer100g} / Ж ${ext.fatPer100g} / У ${ext.carbsPer100g}</div>
+                </div>
+                <span class="pill">+ Импорт</span>
+            </div>
+        `).join('');
+        listEl.innerHTML = localHtml + offHtml;
         listEl._rows = pool.slice(0, 60);
+        listEl._extRows = extRows;
     }
 
     function computeUserMacroPercents(u) {
@@ -1455,7 +1534,9 @@
         });
         $('diarySettingsBtn').addEventListener('click', () => {
             state.diarySettingsPage = 'MAIN';
-            $('diarySettingsModal').classList.remove('hidden');
+            const modal = $('diarySettingsModal');
+            modal.classList.remove('hidden');
+            bringModalToFront(modal);
             renderDiarySettingsModal();
         });
         $('diarySettingsBackBtn').addEventListener('click', () => {
@@ -1629,7 +1710,9 @@
                 : (entryId ? `Скопировать: ${itemName}` : 'Скопировать приём пищи');
             $('copyCalHint').textContent = mode === 'MOVE' ? 'Выберите дату и приём пищи' : 'Можно выбрать несколько дат';
             renderCopyCalendar();
-            $('copyDiaryModal').classList.remove('hidden');
+            const copyModal = $('copyDiaryModal');
+            copyModal.classList.remove('hidden');
+            bringModalToFront(copyModal);
         };
 
         $('diaryScoreBadge').addEventListener('click', openScoreDetailModal);
@@ -1818,7 +1901,34 @@
             $('pickerConfirmBox').classList.add('hidden');
             renderPickerItems();
         });
-        $('pickerSearchInput').addEventListener('input', renderPickerItems);
+        $('pickerSearchInput').addEventListener('input', () => {
+            state.picker.externalRows = [];
+            renderPickerItems();
+        });
+        $('pickerExternalSearchBtn').addEventListener('click', async () => {
+            const q = ($('pickerSearchInput').value || '').trim();
+            if (q.length < 2) {
+                showToast('Введите название продукта (от 2 букв) для поиска в Open Food Facts', true);
+                return;
+            }
+            const btn = $('pickerExternalSearchBtn');
+            btn.disabled = true;
+            btn.textContent = '...';
+            try {
+                state.picker.tab = 'products';
+                const found = await searchOpenFoodFactsByName(q);
+                state.picker.externalRows = found;
+                renderPickerItems();
+                showToast(found.length > 0
+                    ? `Найдено в Open Food Facts: ${found.length}`
+                    : `В Open Food Facts по «${q}» ничего не найдено (попробуйте другое слово)`, found.length === 0);
+            } catch (err) {
+                showToast(err.message || 'Ошибка поиска Open Food Facts', true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'База OFF';
+            }
+        });
         $('pickerBarcodeLookupBtn').addEventListener('click', async () => {
             const rawCode = ($('pickerSearchInput').value || '').trim() || prompt('Введите штрихкод (EAN-13 / UPC), напр. 4607025390011:', '') || '';
             const cleanCode = rawCode.replace(/\s+/g, '');
@@ -1835,35 +1945,9 @@
                 try {
                     prod = await apiFetch(`/api/products/barcode/${encodeURIComponent(cleanCode)}`);
                 } catch (_) {
-                    // Fallback: запрос к бесплатному Open Food Facts API
-                    const offRes = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(cleanCode)}.json?fields=code,status,product`);
-                    if (offRes.ok) {
-                        const offJson = await offRes.json();
-                        if (offJson && offJson.status === 1 && offJson.product) {
-                            const pr = offJson.product;
-                            const nutr = pr.nutriments || {};
-                            const name = (pr.product_name_ru || pr.product_name || pr.brands || `Продукт ${cleanCode}`).slice(0, 115);
-                            const kcal = Number(nutr['energy-kcal_100g'] ?? (nutr['energy-kj_100g'] ? nutr['energy-kj_100g'] / 4.184 : 0)) || 0;
-                            const prot = Number(nutr.proteins_100g ?? 0) || 0;
-                            const fat = Number(nutr.fat_100g ?? 0) || 0;
-                            const carb = Number(nutr.carbohydrates_100g ?? 0) || 0;
-                            const fib = Number(nutr.fiber_100g ?? 0) || 0;
-                            prod = await apiFetch('/api/products/import-barcode', {
-                                method: 'POST',
-                                body: JSON.stringify({
-                                    barcode: cleanCode,
-                                    name,
-                                    caloriesPer100g: Math.max(0, Math.min(950, kcal)),
-                                    proteinPer100g: Math.max(0, Math.min(100, prot)),
-                                    fatPer100g: Math.max(0, Math.min(100, fat)),
-                                    carbsPer100g: Math.max(0, Math.min(100, carb)),
-                                    fiberPer100g: Math.max(0, Math.min(100, fib)),
-                                    defaultServingG: 100
-                                })
-                            });
-                            state.products.unshift(prod);
-                            renderProductsTable();
-                        }
+                    const ext = await apiFetch(`/api/products/openfoodfacts/barcode/${encodeURIComponent(cleanCode)}`).catch(() => null);
+                    if (ext) {
+                        prod = await importExternalProduct(ext);
                     }
                 }
                 if (!prod) {
@@ -1890,7 +1974,34 @@
                 btn.textContent = 'Штрихкод';
             }
         });
-        $('pickerItemsList').addEventListener('click', (e) => {
+        $('pickerItemsList').addEventListener('click', async (e) => {
+            const offBtn = e.target.closest('[data-pick-off-idx]');
+            if (offBtn) {
+                const extRows = $('pickerItemsList')._extRows || [];
+                const ext = extRows[Number(offBtn.getAttribute('data-pick-off-idx'))];
+                if (!ext) return;
+                offBtn.disabled = true;
+                try {
+                    const prod = await importExternalProduct(ext);
+                    state.picker.externalRows = [];
+                    state.picker.selected = {
+                        itemType: 'PRODUCT',
+                        id: prod.id,
+                        name: prod.name,
+                        meta: `${prod.categoryName || ''} • ${prod.caloriesPer100g} ккал/100 г`,
+                        defaultWeight: prod.defaultServingG || 100
+                    };
+                    $('pickerSelectedLabel').textContent = `Импортировано и выбрано: ${prod.name}`;
+                    $('pickerWeightInput').value = prod.defaultServingG || 100;
+                    $('pickerConfirmBox').classList.remove('hidden');
+                    renderPickerItems();
+                    showToast(`Добавлено в справочник: ${prod.name}`);
+                } catch (err) {
+                    offBtn.disabled = false;
+                    showToast(err.message || 'Не удалось импортировать продукт', true);
+                }
+                return;
+            }
             const btn = e.target.closest('[data-pick-idx]');
             if (!btn) return;
             const rows = $('pickerItemsList')._currentRows || [];
@@ -2095,7 +2206,9 @@
         });
         $('openWaterModalBtn').addEventListener('click', () => {
             $('waterModalInput').value = String(currentWaterTotalMl());
-            $('waterEditModal').classList.remove('hidden');
+            const modal = $('waterEditModal');
+            modal.classList.remove('hidden');
+            bringModalToFront(modal);
         });
         $('closeWaterModalBtn').addEventListener('click', () => $('waterEditModal').classList.add('hidden'));
         $('waterEditModal').addEventListener('click', (e) => {
@@ -2155,7 +2268,70 @@
             } catch (err) { showToast(err.message, true); }
         });
 
-        $('productSearchInput').addEventListener('input', renderProductsTable);
+        const renderCatalogOffBox = () => {
+            const box = $('catalogOffResultsBox');
+            const rows = state.catalogOffRows || [];
+            if (rows.length === 0) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                return;
+            }
+            box.classList.remove('hidden');
+            box.innerHTML = rows.map((ext, idx) => `
+                <button type="button" class="picker-item picker-item--off" data-catalog-off-idx="${idx}">
+                    <div>
+                        <div><strong>${escapeHtml(ext.name)}</strong></div>
+                        <div class="small muted">Open Food Facts • ${ext.caloriesPer100g} ккал/100 г • Б ${ext.proteinPer100g} / Ж ${ext.fatPer100g} / У ${ext.carbsPer100g}${ext.barcode ? ` • ${escapeHtml(ext.barcode)}` : ''}</div>
+                    </div>
+                    <span class="pill">+ В справочник</span>
+                </button>
+            `).join('');
+        };
+
+        $('productSearchInput').addEventListener('input', () => {
+            if (!($('productSearchInput').value || '').trim()) {
+                state.catalogOffRows = [];
+                renderCatalogOffBox();
+            }
+            renderProductsTable();
+        });
+        $('catalogOffSearchBtn').addEventListener('click', async () => {
+            const q = ($('productSearchInput').value || '').trim();
+            if (q.length < 2) {
+                showToast('Введите название продукта (от 2 букв) в строку поиска', true);
+                return;
+            }
+            const btn = $('catalogOffSearchBtn');
+            btn.disabled = true;
+            btn.textContent = '...';
+            try {
+                const found = await searchOpenFoodFactsByName(q);
+                state.catalogOffRows = found;
+                renderCatalogOffBox();
+                showToast(found.length > 0 ? `Найдено в Open Food Facts: ${found.length}` : 'По запросу ничего не найдено в Open Food Facts', found.length === 0);
+            } catch (err) {
+                showToast(err.message || 'Ошибка поиска Open Food Facts', true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'База OFF';
+            }
+        });
+        $('catalogOffResultsBox').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-catalog-off-idx]');
+            if (!btn) return;
+            const ext = (state.catalogOffRows || [])[Number(btn.getAttribute('data-catalog-off-idx'))];
+            if (!ext) return;
+            btn.disabled = true;
+            try {
+                const prod = await importExternalProduct(ext);
+                state.catalogOffRows = (state.catalogOffRows || []).filter((x) => x !== ext);
+                renderCatalogOffBox();
+                showToast(`Сохранено в справочник: ${prod.name}`);
+            } catch (err) {
+                btn.disabled = false;
+                showToast(err.message || 'Не удалось сохранить продукт', true);
+            }
+        });
         $('productCategoryFilter').addEventListener('change', renderProductsTable);
         $('productsTableBody').addEventListener('click', (e) => {
             const favBtn = e.target.closest('[data-fav-product]');
@@ -2195,12 +2371,55 @@
             $('ingPickerConfirmBox').classList.add('hidden');
             renderIngPickerItems();
         });
-        $('ingPickerSearchInput').addEventListener('input', renderIngPickerItems);
-        $('ingPickerItemsList').addEventListener('click', (e) => {
+        $('ingPickerSearchInput').addEventListener('input', () => {
+            state.ingPicker.externalRows = [];
+            renderIngPickerItems();
+        });
+        $('ingPickerOffSearchBtn').addEventListener('click', async () => {
+            const q = ($('ingPickerSearchInput').value || '').trim();
+            if (q.length < 2) {
+                showToast('Введите название ингредиента (от 2 букв)', true);
+                return;
+            }
+            const btn = $('ingPickerOffSearchBtn');
+            btn.disabled = true;
+            btn.textContent = '...';
+            try {
+                const found = await searchOpenFoodFactsByName(q);
+                state.ingPicker.externalRows = found;
+                renderIngPickerItems();
+                if (found.length === 0) showToast('В Open Food Facts ничего не найдено', true);
+            } catch (err) {
+                showToast(err.message || 'Ошибка поиска Open Food Facts', true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'База OFF';
+            }
+        });
+        $('ingPickerItemsList').addEventListener('click', async (e) => {
             const favBtn = e.target.closest('[data-picker-fav]');
             if (favBtn) {
                 e.stopPropagation();
                 toggleFavoriteProduct(favBtn.getAttribute('data-picker-fav'));
+                return;
+            }
+            const offRow = e.target.closest('[data-ing-off-idx]');
+            if (offRow) {
+                const extRows = $('ingPickerItemsList')._extRows || [];
+                const ext = extRows[Number(offRow.getAttribute('data-ing-off-idx'))];
+                if (!ext) return;
+                try {
+                    const prod = await importExternalProduct(ext);
+                    state.ingPicker.externalRows = [];
+                    state.ingPicker.selected = prod;
+                    $('ingPickerSelectedLabel').textContent = `Импортирован: ${prod.name}`;
+                    $('ingPickerWeightInput').value = prod.defaultServingG || 100;
+                    $('ingPickerConfirmBox').classList.remove('hidden');
+                    renderIngPickerItems();
+                    showToast(`Добавлено в справочник: ${prod.name}`);
+                } catch (err) {
+                    showToast(err.message || 'Не удалось импортировать продукт', true);
+                }
                 return;
             }
             const row = e.target.closest('[data-ing-pick-idx]');

@@ -18,8 +18,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.zonin.caloriecalc.domain.enums.CategoryType;
 import ru.zonin.caloriecalc.dto.CatalogDtos;
+import ru.zonin.caloriecalc.exception.ResourceNotFoundException;
 import ru.zonin.caloriecalc.security.AuthenticatedUserPrincipal;
 import ru.zonin.caloriecalc.service.CatalogAndRecipeService;
+import ru.zonin.caloriecalc.service.OpenFoodFactsService;
 
 import java.util.List;
 
@@ -29,9 +31,14 @@ import java.util.List;
 public class CatalogController {
 
     private final CatalogAndRecipeService catalogService;
+    private final OpenFoodFactsService openFoodFactsService;
 
-    public CatalogController(CatalogAndRecipeService catalogService) {
+    public CatalogController(
+        CatalogAndRecipeService catalogService,
+        OpenFoodFactsService openFoodFactsService
+    ) {
         this.catalogService = catalogService;
+        this.openFoodFactsService = openFoodFactsService;
     }
 
     @GetMapping("/categories")
@@ -68,9 +75,28 @@ public class CatalogController {
         return ResponseEntity.ok(catalogService.getProductByBarcode(barcode));
     }
 
+    @GetMapping("/products/external-search")
+    @Operation(summary = "Поиск продуктов во внешней базе Open Food Facts по названию")
+    public ResponseEntity<List<CatalogDtos.ExternalFoodItemDto>> searchExternalProducts(
+        @Parameter(description = "Название продукта (минимум 2 символа)", example = "Кефир") @RequestParam String query
+    ) {
+        return ResponseEntity.ok(openFoodFactsService.searchProducts(query));
+    }
+
+    @GetMapping("/products/openfoodfacts/barcode/{barcode}")
+    @Operation(summary = "Получение КБЖУ продукта по штрихкоду из Open Food Facts")
+    public ResponseEntity<CatalogDtos.ExternalFoodItemDto> lookupExternalByBarcode(
+        @Parameter(description = "Штрихкод (EAN-13 / UPC)", example = "4607053473780") @PathVariable String barcode
+    ) {
+        return ResponseEntity.ok(
+            openFoodFactsService.lookupByBarcode(barcode)
+                .orElseThrow(() -> new ResourceNotFoundException("Продукт со штрихкодом " + barcode + " не найден в Open Food Facts"))
+        );
+    }
+
     @PostMapping("/products/import-barcode")
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Сохранить продукт, найденный по штрихкоду (Open Food Facts)")
+    @Operation(summary = "Сохранить продукт, найденный по штрихкоду или названию (Open Food Facts)")
     public ResponseEntity<CatalogDtos.ProductDto> importProductByBarcode(
         @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
         @Valid @RequestBody CatalogDtos.ImportBarcodeProductRequest request

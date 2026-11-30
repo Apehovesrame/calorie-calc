@@ -12,6 +12,8 @@ public interface ProductRepository extends JpaRepository<ProductEntity, Long> {
 
     Optional<ProductEntity> findFirstByBarcode(String barcode);
 
+    Optional<ProductEntity> findFirstByNameIgnoreCase(String name);
+
     @Query("""
         SELECT p FROM ProductEntity p
         WHERE (:categoryId IS NULL OR p.category.id = :categoryId)

@@ -399,11 +399,13 @@
                             <h2>Справочник продуктов</h2>
                             <div class="meal-head-actions">
                                 <input id="productSearchInput" type="search" class="input-compact" placeholder="Название или штрихкод...">
+                                <button type="button" id="catalogOffSearchBtn" class="btn btn--outline btn--sm" title="Поиск продуктов с КБЖУ во внешней базе Open Food Facts">База OFF</button>
                             </div>
                         </div>
                         <div class="row-wrap mt-xs" id="productCategoryFilterWrap">
                             <select id="productCategoryFilter"></select>
                         </div>
+                        <div id="catalogOffResultsBox" class="picker-list mt-xs hidden"></div>
                         <div class="table-wrap mt-sm">
                             <table class="data-table">
                                 <thead>
@@ -859,6 +861,46 @@
         </div>
     </div>
 
+    <!-- МОДАЛЬНОЕ ОКНО КАРТОЧКИ ПРИЁМА ПИЩИ -->
+    <div id="mealDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mealDetailTitle">
+        <div class="modal-card stack-sm">
+            <div class="card__head">
+                <div>
+                    <h2 id="mealDetailTitle">Завтрак</h2>
+                    <div id="mealDetailDate" class="small muted">Сегодня</div>
+                </div>
+                <div class="meal-card__btns">
+                    <div class="kebab-menu-wrap">
+                        <button id="mealDetailMoreBtn" type="button" class="btn btn--icon" title="Действия с приёмом пищи" aria-label="Меню приёма пищи">⋮</button>
+                        <div id="mealDetailMenu" class="kebab-menu hidden">
+                            <button type="button" id="mealDetailCopyBtn" class="kebab-item">Скопировать приём</button>
+                            <button type="button" id="mealDetailAddMenuBtn" class="kebab-item">Добавить еду</button>
+                        </div>
+                    </div>
+                    <button id="closeMealDetailBtn" type="button" class="btn btn--outline btn--sm" aria-label="Закрыть">✕</button>
+                </div>
+            </div>
+            <div id="mealDetailSummaryBox" class="pill-box stack-xs"></div>
+            <div class="card__head" style="margin-top:4px">
+                <h3>Добавлено</h3>
+                <span id="mealDetailTimePill" class="pill hidden"></span>
+            </div>
+            <div id="mealDetailEntriesList" class="stack-xs"></div>
+            <button type="button" id="mealDetailFooterAddBtn" class="btn btn--primary btn--full">Добавить еду</button>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО РАСШИФРОВКИ ИНДЕКСА ДНЯ -->
+    <div id="scoreDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="scoreDetailTitle">
+        <div class="modal-card water-modal__card stack-sm">
+            <div class="card__head">
+                <h2 id="scoreDetailTitle">Индекс питания дня</h2>
+                <button id="closeScoreDetailBtn" type="button" class="btn btn--outline btn--sm">✕</button>
+            </div>
+            <div id="scoreDetailBody" class="stack-sm"></div>
+        </div>
+    </div>
+
     <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ ИНГРЕДИЕНТА В РЕЦЕПТ (Недавнее / Избранное / Поиск) -->
     <div id="ingPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ingPickerTitle">
         <div class="modal-card stack-sm">
@@ -866,7 +908,10 @@
                 <h2 id="ingPickerTitle">Добавить в рецепт</h2>
                 <button id="closeIngPickerBtn" type="button" class="btn btn--outline btn--sm">✕</button>
             </div>
-            <input id="ingPickerSearchInput" type="search" placeholder="Поиск ингредиентов...">
+            <div class="barcode-lookup-row">
+                <input id="ingPickerSearchInput" type="search" placeholder="Поиск ингредиентов...">
+                <button type="button" id="ingPickerOffSearchBtn" class="btn btn--outline btn--sm" title="Поиск в Open Food Facts">База OFF</button>
+            </div>
             <div class="nav-tabs" style="margin-bottom:4px" id="ingPickerTabBar">
                 <button type="button" class="nav-tab active" data-ing-tab="recent">Недавнее</button>
                 <button type="button" class="nav-tab" data-ing-tab="favorites">Избранное</button>
@@ -900,6 +945,7 @@
             <div id="pickerCatalogWrap" class="stack-sm">
                 <div class="barcode-lookup-row">
                     <input id="pickerSearchInput" type="search" placeholder="Поиск блюда, продукта или штрихкод (EAN)...">
+                    <button type="button" id="pickerExternalSearchBtn" class="btn btn--outline btn--sm" title="Поиск продуктов с КБЖУ в Open Food Facts">База OFF</button>
                     <button type="button" id="pickerBarcodeLookupBtn" class="btn btn--outline btn--sm" title="Найти продукт по штрихкоду (база + Open Food Facts)">Штрихкод</button>
                 </div>
                 <div id="pickerItemsList" class="picker-list"></div>
@@ -942,46 +988,6 @@
                 </div>
                 <button type="submit" class="btn btn--primary">Добавить быстрые калории</button>
             </form>
-        </div>
-    </div>
-
-    <!-- МОДАЛЬНОЕ ОКНО КАРТОЧКИ ПРИЁМА ПИЩИ -->
-    <div id="mealDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mealDetailTitle">
-        <div class="modal-card stack-sm">
-            <div class="card__head">
-                <div>
-                    <h2 id="mealDetailTitle">Завтрак</h2>
-                    <div id="mealDetailDate" class="small muted">Сегодня</div>
-                </div>
-                <div class="meal-card__btns">
-                    <div class="kebab-menu-wrap">
-                        <button id="mealDetailMoreBtn" type="button" class="btn btn--icon" title="Действия с приёмом пищи" aria-label="Меню приёма пищи">⋮</button>
-                        <div id="mealDetailMenu" class="kebab-menu hidden">
-                            <button type="button" id="mealDetailCopyBtn" class="kebab-item">Скопировать приём</button>
-                            <button type="button" id="mealDetailAddMenuBtn" class="kebab-item">Добавить еду</button>
-                        </div>
-                    </div>
-                    <button id="closeMealDetailBtn" type="button" class="btn btn--outline btn--sm" aria-label="Закрыть">✕</button>
-                </div>
-            </div>
-            <div id="mealDetailSummaryBox" class="pill-box stack-xs"></div>
-            <div class="card__head" style="margin-top:4px">
-                <h3>Добавлено</h3>
-                <span id="mealDetailTimePill" class="pill hidden"></span>
-            </div>
-            <div id="mealDetailEntriesList" class="stack-xs"></div>
-            <button type="button" id="mealDetailFooterAddBtn" class="btn btn--primary btn--full">Добавить еду</button>
-        </div>
-    </div>
-
-    <!-- МОДАЛЬНОЕ ОКНО РАСШИФРОВКИ ИНДЕКСА ДНЯ -->
-    <div id="scoreDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="scoreDetailTitle">
-        <div class="modal-card water-modal__card stack-sm">
-            <div class="card__head">
-                <h2 id="scoreDetailTitle">Индекс питания дня</h2>
-                <button id="closeScoreDetailBtn" type="button" class="btn btn--outline btn--sm">✕</button>
-            </div>
-            <div id="scoreDetailBody" class="stack-sm"></div>
         </div>
     </div>
 

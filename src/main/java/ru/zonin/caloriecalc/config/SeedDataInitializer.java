@@ -1,6 +1,9 @@
 package ru.zonin.caloriecalc.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,8 +36,14 @@ import ru.zonin.caloriecalc.repository.UserRepository;
 import ru.zonin.caloriecalc.repository.WaterLogRepository;
 import ru.zonin.caloriecalc.service.NutritionCalculationService;
 
+import java.io.InputStream;
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Начальное заполнение PostgreSQL демонстрационными пользователями, категориями,
@@ -84,9 +93,13 @@ public class SeedDataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        if (userRepository.count() > 0) {
-            return;
+        if (userRepository.count() == 0) {
+            seedInitialDemoDataset();
         }
+        syncBundledCatalogProducts();
+    }
+
+    private void seedInitialDemoDataset() {
 
         LocalDate today = LocalDate.now();
         var userTargets = nutritionService.calculateDailyTargets(
@@ -235,6 +248,109 @@ public class SeedDataInitializer implements CommandLineRunner {
         note.setMood("GOOD");
         note.setNoteText("Хорошее самочувствие, держу баланс БЖУ и воды.");
         noteRepository.save(note);
+    }
+
+    /**
+     * Идемпотентно дополняет существующую базу расширенным справочником продуктов с КБЖУ и штрихкодами,
+     * сохраняя все пользовательские позиции и исходные ID.
+     */
+    private void syncBundledCatalogProducts() {
+        Long adminId = userRepository.findAll().stream()
+            .filter(u -> u.getRole() == UserRole.ADMIN)
+            .map(UserEntity::getId)
+            .findFirst()
+            .orElse(null);
+
+        Map<String, CategoryEntity> categoryMap = new HashMap<>();
+        for (CategoryEntity cat : categoryRepository.findAllByTypeOrderByNameAsc(CategoryType.PRODUCT)) {
+            categoryMap.put(cat.getName().toLowerCase(Locale.ROOT), cat);
+        }
+
+        List<ProductEntity> existingProducts = productRepository.findAll();
+        Map<String, ProductEntity> byName = new HashMap<>();
+        Set<String> usedBarcodes = new HashSet<>();
+        for (ProductEntity p : existingProducts) {
+            byName.put(p.getName().trim().toLowerCase(Locale.ROOT), p);
+            if (p.getBarcode() != null && !p.getBarcode().isBlank()) {
+                usedBarcodes.add(p.getBarcode().trim());
+            }
+        }
+
+        // Гарантируем штрихкоды у базовых демонстрационных позиций при обновлении существующей БД
+        Map<String, String> coreBarcodes = Map.of(
+            "овсяные хлопья геркулес", "4607025390011",
+            "молоко 2.5%", "4607025390028",
+            "банан", "4607025390035"
+        );
+        for (var entry : coreBarcodes.entrySet()) {
+            ProductEntity p = byName.get(entry.getKey());
+            if (p != null && (p.getBarcode() == null || p.getBarcode().isBlank()) && usedBarcodes.add(entry.getValue())) {
+                p.setBarcode(entry.getValue());
+                productRepository.save(p);
+            }
+        }
+
+        ClassPathResource resource = new ClassPathResource("data/products_catalog_ru.json");
+        if (!resource.exists()) return;
+
+        try (InputStream is = resource.getInputStream()) {
+            JsonNode array = new ObjectMapper().readTree(is);
+            if (array == null || !array.isArray()) return;
+            for (JsonNode item : array) {
+                String name = item.path("name").asText("").trim();
+                String catName = item.path("category").asText("").trim();
+                if (name.isEmpty() || catName.isEmpty()) continue;
+
+                String barcode = item.hasNonNull("barcode") ? item.path("barcode").asText("").trim() : null;
+                if (barcode != null && barcode.isEmpty()) barcode = null;
+
+                String nameKey = name.toLowerCase(Locale.ROOT);
+                ProductEntity existing = byName.get(nameKey);
+                if (existing != null) {
+                    if (barcode != null && (existing.getBarcode() == null || existing.getBarcode().isBlank()) && usedBarcodes.add(barcode)) {
+                        existing.setBarcode(barcode);
+                        productRepository.save(existing);
+                    }
+                    continue;
+                }
+                if (barcode != null && usedBarcodes.contains(barcode)) {
+                    continue;
+                }
+
+                CategoryEntity category = categoryMap.get(catName.toLowerCase(Locale.ROOT));
+                if (category == null) {
+                    category = categoryRepository.save(new CategoryEntity(catName, CategoryType.PRODUCT, resolveCategoryIcon(catName)));
+                    categoryMap.put(catName.toLowerCase(Locale.ROOT), category);
+                }
+
+                ProductEntity saved = saveProduct(
+                    name,
+                    category,
+                    item.path("calories").asDouble(0.0),
+                    item.path("protein").asDouble(0.0),
+                    item.path("fat").asDouble(0.0),
+                    item.path("carbs").asDouble(0.0),
+                    item.path("fiber").asDouble(0.0),
+                    Math.max(1, item.path("serving").asInt(100)),
+                    adminId,
+                    barcode
+                );
+                byName.put(nameKey, saved);
+                if (barcode != null) usedBarcodes.add(barcode);
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("Не удалось загрузить встроенный справочник продуктов", ex);
+        }
+    }
+
+    private String resolveCategoryIcon(String categoryName) {
+        String lower = categoryName.toLowerCase(Locale.ROOT);
+        if (lower.contains("хлеб")) return "bakery";
+        if (lower.contains("напит")) return "drink";
+        if (lower.contains("бобов") || lower.contains("гриб")) return "legumes";
+        if (lower.contains("слад") || lower.contains("перекус")) return "sweets";
+        if (lower.contains("готов") || lower.contains("блюд")) return "dish";
+        return "category";
     }
 
     private ProductEntity saveProduct(

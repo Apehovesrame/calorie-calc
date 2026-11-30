@@ -516,10 +516,24 @@ class CalorieApiIntegrationTest {
                 .header("Authorization", "Bearer " + userToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"barcode":"4600000099999","name":"Батончик протеиновый тест","caloriesPer100g":360,"proteinPer100g":30,"fatPer100g":12,"carbsPer100g":32,"fiberPer100g":5,"defaultServingG":60}
+                    {"barcode":"4600000099999","name":"Батончик протеиновый тест","categoryName":"Сладости и перекусы","caloriesPer100g":360,"proteinPer100g":30,"fatPer100g":12,"carbsPer100g":32,"fiberPer100g":5,"defaultServingG":60}
                     """))
             .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.barcode").value("4600000099999"));
+            .andExpect(jsonPath("$.barcode").value("4600000099999"))
+            .andExpect(jsonPath("$.categoryName").value("Сладости и перекусы"));
+
+        // Проверка расширенного каталога продуктов с КБЖУ и штрихкодами
+        MvcResult prodListRes = mockMvc.perform(get("/api/products")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode prodArr = objectMapper.readTree(prodListRes.getResponse().getContentAsString());
+        assertTrue(prodArr.size() >= 150, "Расширенный каталог должен содержать >= 150 продуктов, найдено: " + prodArr.size());
+
+        mockMvc.perform(get("/api/products/barcode/4607053473780")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value(containsString("Кефир")));
 
         mockMvc.perform(put("/api/tracking/fasting")
                 .header("Authorization", "Bearer " + userToken)
@@ -530,5 +544,41 @@ class CalorieApiIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(true))
             .andExpect(jsonPath("$.protocol").value("16:8"));
+    }
+
+    @Test
+    void openFoodFactsJsonParserExtractsRussianProductAndCategory() {
+        String sampleSearchJson = """
+            {
+              "products": [
+                {
+                  "code": "4607053473780",
+                  "product_name_ru": "Кефир 2,5%",
+                  "brands": "Простоквашино",
+                  "categories_tags": ["en:dairies", "ru:kefir"],
+                  "nutriments": {
+                    "energy-kcal_100g": 50,
+                    "proteins_100g": 2.8,
+                    "fat_100g": 2.5,
+                    "carbohydrates_100g": 4.0
+                  },
+                  "serving_quantity": 250
+                },
+                {
+                  "code": "0000000000000",
+                  "product_name": "Пустой товар без КБЖУ",
+                  "nutriments": {}
+                }
+              ]
+            }
+            """;
+        var parsed = ru.zonin.caloriecalc.service.OpenFoodFactsService.parseSearchJson(sampleSearchJson);
+        assertEquals(1, parsed.size());
+        var item = parsed.get(0);
+        assertEquals("4607053473780", item.barcode());
+        assertEquals("Кефир 2,5% (Простоквашино)", item.name());
+        assertEquals("Молочные и яйца", item.categoryName());
+        assertEquals(50.0, item.caloriesPer100g());
+        assertEquals(250, item.defaultServingG());
     }
 }
