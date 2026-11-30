@@ -580,5 +580,28 @@ class CalorieApiIntegrationTest {
         assertEquals("Молочные и яйца", item.categoryName());
         assertEquals(50.0, item.caloriesPer100g());
         assertEquals(250, item.defaultServingG());
+
+        String sampleHitsJson = """
+            {
+              "hits": [
+                {
+                  "code": "4640106724316",
+                  "product_name": "Пельмени &quot;Домашние&quot;",
+                  "brands": ["xx:мираторг"],
+                  "nutriments": {
+                    "energy-kcal_100g": 320,
+                    "proteins_100g": 10,
+                    "fat_100g": 18,
+                    "carbohydrates_100g": 29
+                  }
+                }
+              ]
+            }
+            """;
+        var parsedHits = ru.zonin.caloriecalc.service.OpenFoodFactsService.parseSearchJson(sampleHitsJson);
+        assertEquals(1, parsedHits.size());
+        assertEquals("Пельмени \"Домашние\" (Мираторг)", parsedHits.get(0).name());
+        assertEquals("Готовые блюда", parsedHits.get(0).categoryName());
+        assertEquals("4640106724316", parsedHits.get(0).barcode());
     }
 }

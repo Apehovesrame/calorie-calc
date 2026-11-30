@@ -17,33 +17,67 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Клиент открытого API Open Food Facts для поиска продуктов по названию и штрихкоду с получением КБЖУ.
+ * Клиент открытого API Open Food Facts (Search-a-licious + классический API)
+ * для поиска продуктов по названию и штрихкоду с получением КБЖУ.
  */
 @Service
 public class OpenFoodFactsService {
 
     private static final String USER_AGENT = "CalorieCalcServer/1.0 (https://github.com/Apehovesrame/calorie-calc)";
+    private static final long CACHE_TTL_MS = 10 * 60 * 1000L;
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(8))
         .followRedirects(HttpClient.Redirect.NORMAL)
         .build();
 
+    private record CacheEntry(long expiresAtMs, List<CatalogDtos.ExternalFoodItemDto> items) {}
+
+    private final Map<String, CacheEntry> searchCache = new ConcurrentHashMap<>();
+
     public List<CatalogDtos.ExternalFoodItemDto> searchProducts(String query) {
         String cleanQuery = query == null ? "" : query.trim();
         if (cleanQuery.length() < 2) {
             throw new BusinessValidationException("Введите минимум 2 символа для поиска в Open Food Facts");
         }
-        String url = "https://ru.openfoodfacts.org/cgi/search.pl?search_terms="
-            + URLEncoder.encode(cleanQuery, StandardCharsets.UTF_8)
-            + "&search_simple=1&action=process&json=1&page_size=20"
-            + "&fields=code,product_name,product_name_ru,generic_name_ru,brands,categories_tags,nutriments,serving_quantity";
-        String body = executeGet(url);
-        return body == null ? List.of() : parseSearchJson(body);
+        String cacheKey = cleanQuery.toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        CacheEntry cached = searchCache.get(cacheKey);
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.items();
+        }
+
+        String encoded = URLEncoder.encode(cleanQuery, StandardCharsets.UTF_8);
+        // 1. Основной быстрый поисковик Search-a-licious
+        String primaryUrl = "https://search.openfoodfacts.org/search?q=" + encoded
+            + "&page_size=40&fields=code,product_name,product_name_ru,generic_name_ru,brands,categories_tags,nutriments,serving_quantity";
+        String primaryBody = executeGet(primaryUrl);
+        List<CatalogDtos.ExternalFoodItemDto> results = primaryBody == null ? List.of() : parseSearchJson(primaryBody);
+
+        // 2. Fallback на классический cgi/search.pl, если основной ничего не вернул
+        if (results.isEmpty()) {
+            String fallbackUrl = "https://ru.openfoodfacts.org/cgi/search.pl?search_terms=" + encoded
+                + "&search_simple=1&action=process&json=1&page_size=25"
+                + "&fields=code,product_name,product_name_ru,generic_name_ru,brands,categories_tags,nutriments,serving_quantity";
+            String fallbackBody = executeGet(fallbackUrl);
+            if (fallbackBody != null) {
+                results = parseSearchJson(fallbackBody);
+            }
+        }
+
+        if (!results.isEmpty()) {
+            if (searchCache.size() > 80) {
+                searchCache.clear();
+            }
+            searchCache.put(cacheKey, new CacheEntry(now + CACHE_TTL_MS, results));
+        }
+        return results;
     }
 
     public Optional<CatalogDtos.ExternalFoodItemDto> lookupByBarcode(String barcode) {
@@ -75,7 +109,11 @@ public class OpenFoodFactsService {
         Set<String> seenKeys = new LinkedHashSet<>();
         try {
             JsonNode root = MAPPER.readTree(rawJson);
-            JsonNode products = root == null ? null : root.get("products");
+            if (root == null) return items;
+            JsonNode products = root.get("hits");
+            if (products == null || !products.isArray()) {
+                products = root.get("products");
+            }
             if (products == null || !products.isArray()) {
                 return items;
             }
@@ -107,12 +145,13 @@ public class OpenFoodFactsService {
             return Optional.empty();
         }
         String code = firstNonBlank(optText(product, "code"), fallbackBarcode);
+        String brand = extractBrand(product.get("brands"));
         String rawName = firstNonBlank(
             optText(product, "product_name_ru"),
             optText(product, "product_name"),
             optText(product, "generic_name_ru"),
             optText(product, "generic_name"),
-            optText(product, "brands")
+            brand
         );
         if (rawName == null && code == null) {
             return Optional.empty();
@@ -120,11 +159,7 @@ public class OpenFoodFactsService {
         if (rawName == null) {
             rawName = "Продукт " + code;
         }
-        String brand = optText(product, "brands");
-        if (brand != null && brand.contains(",")) {
-            brand = brand.split(",")[0].trim();
-        }
-        String fullName = rawName.replaceAll("\\s+", " ").trim();
+        String fullName = decodeBasicHtmlEntities(rawName).replaceAll("\\s+", " ").trim();
         if (brand != null && !brand.isBlank()
             && !fullName.toLowerCase(Locale.ROOT).contains(brand.toLowerCase(Locale.ROOT))
             && fullName.length() < 65) {
@@ -171,6 +206,44 @@ public class OpenFoodFactsService {
         ));
     }
 
+    private static String extractBrand(JsonNode brandsNode) {
+        if (brandsNode == null || brandsNode.isNull()) return null;
+        String raw = null;
+        if (brandsNode.isArray() && !brandsNode.isEmpty()) {
+            raw = brandsNode.get(0).asText("");
+        } else if (brandsNode.isValueNode()) {
+            raw = brandsNode.asText("");
+            if (raw.contains(",")) raw = raw.split(",")[0];
+        }
+        if (raw == null) return null;
+        String clean = decodeBasicHtmlEntities(raw).trim();
+        int colonIdx = clean.indexOf(':');
+        if (colonIdx > 0 && colonIdx <= 3) {
+            clean = clean.substring(colonIdx + 1);
+        }
+        clean = clean.replace('-', ' ').replaceAll("\\s+", " ").trim();
+        if (clean.isEmpty()) return null;
+        String[] words = clean.split(" ");
+        StringBuilder sb = new StringBuilder();
+        for (String w : words) {
+            if (w.isEmpty()) continue;
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return sb.toString();
+    }
+
+    private static String decodeBasicHtmlEntities(String text) {
+        if (text == null) return "";
+        return text
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">");
+    }
+
     private static String resolveRussianCategoryName(JsonNode tagsNode, String productName) {
         StringBuilder sb = new StringBuilder(productName.toLowerCase(Locale.ROOT));
         if (tagsNode != null && tagsNode.isArray()) {
@@ -179,10 +252,13 @@ public class OpenFoodFactsService {
             }
         }
         String text = sb.toString();
+        if (containsAny(text, "пельмен", "вареник", "котлет", "блин", "сырник", "пицц", "плов", "готовые")) {
+            return "Готовые блюда";
+        }
         if (containsAny(text, "dairies", "milk", "cheese", "yogurt", "kefir", "eggs", "кефир", "молоко", "творог", "сыр", "сметан", "ряженк", "йогурт", "яйц")) {
             return "Молочные и яйца";
         }
-        if (containsAny(text, "meats", "poultry", "chicken", "turkey", "beef", "pork", "курин", "индейк", "говяд", "свинин", "ветчин", "колбас", "фарш")) {
+        if (containsAny(text, "meats", "poultry", "chicken", "turkey", "beef", "pork", "курин", "индейк", "говяд", "свинин", "ветчин", "колбас", "сосиск", "фарш")) {
             return "Мясо и птица";
         }
         if (containsAny(text, "fish", "seafood", "salmon", "tuna", "shrimp", "лосос", "тунец", "треск", "форел", "кревет", "сельд", "кальмар", "рыб")) {
@@ -197,7 +273,7 @@ public class OpenFoodFactsService {
         if (containsAny(text, "cereal", "pasta", "rice", "oats", "grain", "круп", "овсян", "греч", "рис", "макарон", "мюсли", "гранол")) {
             return "Крупы и злаки";
         }
-        if (containsAny(text, "chocolate", "sweet", "candy", "snack", "bar", "шоколад", "батончик", "зефир", "мармелад", "пастил", "печень", "мёд", "мед", "сырок")) {
+        if (containsAny(text, "chocolate", "sweet", "candy", "snack", "bar", "шоколад", "батончик", "зефир", "мармелад", "пастил", "печень", "мёд", "мед", "сырок", "морожен")) {
             return "Сладости и перекусы";
         }
         if (containsAny(text, "nuts", "oils", "sauces", "seed", "орех", "миндал", "масл", "соус", "кетчуп", "майонез", "семеч", "паста арахис")) {
