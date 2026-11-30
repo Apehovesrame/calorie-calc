@@ -388,4 +388,104 @@ class CalorieApiIntegrationTest {
             .andExpect(jsonPath("$.bmi").value(19.5))
             .andExpect(jsonPath("$.categoryTitle").value("Нормальная масса тела"));
     }
+
+    @Test
+    void quickCaloriesCopyMealsActivitiesNotesAndInsightsWorkEndToEnd() throws Exception {
+        String userToken = loginAndGetToken("m.zonin@mail.ru", "User123");
+        String today = LocalDate.now().toString();
+        String yesterday = LocalDate.now().minusDays(1).toString();
+        String tomorrow = LocalDate.now().plusDays(1).toString();
+
+        // 1. Быстрые калории (QUICK) с белками и клетчаткой
+        MvcResult quickRes = mockMvc.perform(post("/api/diary")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "dateIso": "%s",
+                      "mealType": "DINNER",
+                      "itemType": "QUICK",
+                      "itemName": "Ужин в кафе",
+                      "calories": 520.0,
+                      "protein": 28.0,
+                      "fat": 18.0,
+                      "carbs": 55.0,
+                      "fiber": 6.5
+                    }
+                    """.formatted(today)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.itemType").value("QUICK"))
+            .andExpect(jsonPath("$.itemName").value("Ужин в кафе"))
+            .andExpect(jsonPath("$.calories").value(520.0))
+            .andExpect(jsonPath("$.fiber").value(6.5))
+            .andReturn();
+        Long quickId = objectMapper.readTree(quickRes.getResponse().getContentAsString()).get("id").asLong();
+
+        // 2. Копирование приёма пищи со вчера (BREAKFAST) на завтра
+        MvcResult copyRes = mockMvc.perform(post("/api/diary/copy")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"sourceDateIso":"%s","targetDateIso":"%s","mealType":"BREAKFAST"}
+                    """.formatted(yesterday, tomorrow)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$[0].dateIso").value(tomorrow))
+            .andExpect(jsonPath("$[0].mealType").value("BREAKFAST"))
+            .andReturn();
+        JsonNode copiedArr = objectMapper.readTree(copyRes.getResponse().getContentAsString());
+        assertTrue(copiedArr.size() >= 1);
+        for (JsonNode n : copiedArr) {
+            mockMvc.perform(delete("/api/diary/{id}", n.get("id").asLong())
+                    .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isNoContent());
+        }
+
+        // 3. Тренировка / активность (расчёт сожжённых ккал) + удаление
+        MvcResult actRes = mockMvc.perform(post("/api/tracking/activities")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","activityType":"RUNNING","title":"Пробежка в парке","durationMin":30}
+                    """.formatted(today)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.title").value("Пробежка в парке"))
+            .andExpect(jsonPath("$.caloriesBurned").isNumber())
+            .andReturn();
+        Long actId = objectMapper.readTree(actRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/tracking/activities")
+                .header("Authorization", "Bearer " + userToken)
+                .param("date", today))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("Пробежка в парке")));
+
+        // 4. Заметка и самочувствие за день
+        mockMvc.perform(put("/api/tracking/notes")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dateIso":"%s","sleepHours":8.0,"energyLevel":5,"mood":"GREAT","noteText":"Бодрый день!"}
+                    """.formatted(today)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.mood").value("GREAT"))
+            .andExpect(jsonPath("$.energyLevel").value(5));
+
+        // 5. Инсайты: стрик, оценка 0-100, клетчатка, сожжённые ккал и прогноз
+        mockMvc.perform(get("/api/diary/insights")
+                .header("Authorization", "Bearer " + userToken)
+                .param("date", today))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.streakDays").isNumber())
+            .andExpect(jsonPath("$.score").isNumber())
+            .andExpect(jsonPath("$.fiberTargetG").value(30))
+            .andExpect(jsonPath("$.burnedCalories").isNumber())
+            .andExpect(jsonPath("$.forecastSummary").isNotEmpty());
+
+        mockMvc.perform(delete("/api/tracking/activities/{id}", actId)
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/diary/{id}", quickId)
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isNoContent());
+    }
 }

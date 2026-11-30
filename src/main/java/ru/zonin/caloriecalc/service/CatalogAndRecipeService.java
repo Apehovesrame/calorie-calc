@@ -188,6 +188,7 @@ public class CatalogAndRecipeService {
                 product.getProteinPer100g(),
                 product.getFatPer100g(),
                 product.getCarbsPer100g(),
+                product.getFiberPer100g(),
                 itemDto.weightGrams()
             ));
             newIngredients.add(new RecipeIngredientEntity(recipe, product, itemDto.weightGrams()));
@@ -205,6 +206,7 @@ public class CatalogAndRecipeService {
         recipe.setTotalProtein(totals.protein());
         recipe.setTotalFat(totals.fat());
         recipe.setTotalCarbs(totals.carbs());
+        recipe.setTotalFiber(totals.fiber());
 
         recipe.getIngredients().clear();
         recipe.getIngredients().addAll(newIngredients);
@@ -277,6 +279,15 @@ public class CatalogAndRecipeService {
                 ing.getWeightGrams()
             )).toList();
 
+        double fiberTotal = r.getTotalFiber();
+        if (fiberTotal <= 0.0 && !r.getIngredients().isEmpty()) {
+            fiberTotal = nutritionService.round1(
+                r.getIngredients().stream()
+                    .mapToDouble(ing -> (ing.getProduct().getFiberPer100g() * ing.getWeightGrams()) / 100.0)
+                    .sum()
+            );
+        }
+
         return new CatalogDtos.RecipeDto(
             r.getId(),
             r.getName(),
@@ -293,6 +304,7 @@ public class CatalogAndRecipeService {
             r.getTotalProtein(),
             r.getTotalFat(),
             r.getTotalCarbs(),
+            fiberTotal,
             perServing,
             per100g,
             ingredientDtos

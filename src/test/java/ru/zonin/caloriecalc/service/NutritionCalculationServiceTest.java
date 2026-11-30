@@ -74,4 +74,27 @@ class NutritionCalculationServiceTest {
             () -> service.calculateAgeYears("2022-01-01", LocalDate.of(2026, 11, 29))
         );
     }
+
+    @Test
+    void calculateActivityScoreAndGoalForecastProduceExpectedValues() {
+        double burned = service.calculateActivityCalories(
+            ru.zonin.caloriecalc.domain.enums.ActivityType.RUNNING, 30, 80.0
+        );
+        assertEquals(340.0, burned, 0.5);
+
+        var score = service.computeDailyNutritionScore(
+            2000, 2000, 0,
+            140, 140, 65, 65, 220, 220,
+            30.0, 2000, 2000, true
+        );
+        assertEquals(100, score.score());
+        assertEquals("Отлично", score.label());
+
+        var forecast = service.computeGoalForecast(
+            80.0, 75.0, 2400, List.of(1700.0, 1800.0, 1750.0), LocalDate.of(2026, 11, 30)
+        );
+        assertNotNull(forecast.daysToGoal());
+        assertTrue(forecast.daysToGoal() > 0);
+        assertNotNull(forecast.forecastDateIso());
+    }
 }

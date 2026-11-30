@@ -115,6 +115,8 @@ public final class CatalogDtos {
         double totalFat,
         @Schema(description = "Суммарные углеводы (г)", example = "93.1")
         double totalCarbs,
+        @Schema(description = "Суммарная клетчатка (г)", example = "6.8")
+        double totalFiber,
         @Schema(description = "Калорийность 1 порции (ккал)", example = "433.3")
         double caloriesPerServing,
         @Schema(description = "Калорийность на 100 г (ккал)", example = "104.4")

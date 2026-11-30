@@ -138,6 +138,10 @@
                     <article id="diarySummaryCard" class="card">
                         <div class="card__head">
                             <h2>Сводка питания за дату</h2>
+                            <div class="insights-pills">
+                                <span id="diaryStreakBadge" class="pill pill--streak" title="Серия дней ведения дневника">🔥 Серия: 0 дн.</span>
+                                <span id="diaryScoreBadge" class="pill pill--score" title="Индекс питания: калории, БЖУ, вода и клетчатка">Индекс дня: —</span>
+                            </div>
                         </div>
                         <div class="summary-grid">
                             <div class="calorie-ring-box">
@@ -163,7 +167,15 @@
                                     <div class="macro-row__label"><span>Углеводы</span><span id="sumCarbsLabel">0 / 0 г</span></div>
                                     <div class="progress"><div id="sumCarbsBar" class="progress__fill progress--c"></div></div>
                                 </div>
+                                <div class="macro-row" id="sumFiberRow">
+                                    <div class="macro-row__label"><span>Клетчатка</span><span id="sumFiberLabel">0 / 30 г</span></div>
+                                    <div class="progress"><div id="sumFiberBar" class="progress__fill progress--fiber"></div></div>
+                                </div>
                             </div>
+                        </div>
+                        <div id="diaryInsightsBar" class="pill-box insights-bar mt-sm">
+                            <span id="diaryActivitySummaryText">Активность: 0 ккал</span>
+                            <span id="diaryForecastText" class="muted">Прогноз цели: —</span>
                         </div>
                     </article>
 
@@ -187,10 +199,75 @@
                 <article class="card">
                     <div class="card__head">
                         <h2>Приёмы пищи</h2>
-                        <span id="entriesCountBadge" class="pill">0 позиций за день</span>
+                        <div class="meal-head-actions">
+                            <button type="button" id="copyDayFromYesterdayBtn" class="btn btn--outline btn--sm" title="Скопировать все приёмы пищи за вчера на текущую дату">Со вчера</button>
+                            <button type="button" id="copyDayToDateBtn" class="btn btn--outline btn--sm" title="Скопировать рацион текущего дня на другую дату">На дату…</button>
+                            <span id="entriesCountBadge" class="pill">0 позиций за день</span>
+                        </div>
                     </div>
                     <div id="mealCardsGrid" class="meals-grid"></div>
                 </article>
+
+                <div id="diaryTrackersGrid" class="grid-main">
+                    <article id="diaryActivityCard" class="card">
+                        <div class="card__head">
+                            <h2>Активность и тренировки</h2>
+                            <span id="activityTotalBadge" class="pill">0 ккал сожжено</span>
+                        </div>
+                        <form id="addActivityForm" class="activity-form" novalidate>
+                            <select id="actTypeSelect" aria-label="Вид активности">
+                                <option value="WALKING">Ходьба</option>
+                                <option value="RUNNING">Бег</option>
+                                <option value="GYM">Силовая / Зал</option>
+                                <option value="CYCLING">Велосипед</option>
+                                <option value="SWIMMING">Плавание</option>
+                                <option value="CARDIO">Кардио / HIIT</option>
+                                <option value="YOGA">Йога / Растяжка</option>
+                                <option value="OTHER">Другая</option>
+                            </select>
+                            <input id="actTitleInput" type="text" placeholder="Название (необяз.)">
+                            <input id="actDurationInput" type="number" min="1" max="600" value="30" placeholder="Мин" title="Длительность, мин">
+                            <button type="submit" class="btn btn--primary btn--sm">+ Добавить</button>
+                        </form>
+                        <div id="activityList" class="stack-xs mt-xs"></div>
+                    </article>
+
+                    <article id="diaryNoteCard" class="card">
+                        <div class="card__head">
+                            <h2>Заметки и самочувствие</h2>
+                            <span id="noteMoodBadge" class="pill">За дату</span>
+                        </div>
+                        <div class="mood-chips" id="noteMoodChips" role="group" aria-label="Настроение">
+                            <button type="button" class="mood-chip" data-mood="GREAT">🤩 Отлично</button>
+                            <button type="button" class="mood-chip" data-mood="GOOD">🙂 Хорошее</button>
+                            <button type="button" class="mood-chip" data-mood="NEUTRAL">😐 Обычное</button>
+                            <button type="button" class="mood-chip" data-mood="TIRED">😴 Устал</button>
+                            <button type="button" class="mood-chip" data-mood="STRESSED">😣 Стресс</button>
+                        </div>
+                        <div class="row-2 mt-xs">
+                            <div class="field">
+                                <label for="noteSleepInput">Сон (ч)</label>
+                                <input id="noteSleepInput" type="number" min="0" max="24" step="0.5" placeholder="7.5">
+                            </div>
+                            <div class="field">
+                                <label for="noteEnergySelect">Энергия (1–5)</label>
+                                <select id="noteEnergySelect">
+                                    <option value="">Не указана</option>
+                                    <option value="5">5 — Максимум</option>
+                                    <option value="4">4 — Бодро</option>
+                                    <option value="3">3 — Средне</option>
+                                    <option value="2">2 — Низкая</option>
+                                    <option value="1">1 — Упадок сил</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="field mt-xs">
+                            <label for="noteTextInput">Комментарий к дню</label>
+                            <textarea id="noteTextInput" rows="2" maxlength="1000" placeholder="Самочувствие, тяга к сладкому, впечатления от тренировок..."></textarea>
+                        </div>
+                        <button type="button" id="saveDailyNoteBtn" class="btn btn--outline btn--sm mt-xs">Сохранить заметку</button>
+                    </article>
+                </div>
 
                 <article id="diaryWeightQuickCard" class="card">
                     <div class="card__head">
@@ -779,7 +856,7 @@
         </div>
     </div>
 
-    <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ В ПРИЁМ ПИЩИ (История / Избранное / Продукты / Рецепты) -->
+    <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ В ПРИЁМ ПИЩИ (Продукты / Рецепты / Избранное / История / Быстрые ккал) -->
     <div id="foodPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pickerModalTitle">
         <div class="modal-card stack-sm">
             <div class="card__head">
@@ -791,16 +868,70 @@
                 <button type="button" class="nav-tab" data-picker-tab="recipes">Рецепты</button>
                 <button type="button" class="nav-tab" data-picker-tab="favorites">Избранное</button>
                 <button type="button" class="nav-tab" data-picker-tab="history">История</button>
+                <button type="button" class="nav-tab" data-picker-tab="quick">Быстрые ккал</button>
             </div>
-            <input id="pickerSearchInput" type="search" placeholder="Поиск блюда или продукта...">
-            <div id="pickerItemsList" class="picker-list"></div>
-            <div id="pickerConfirmBox" class="pill-box stack-xs hidden">
-                <div id="pickerSelectedLabel" class="small"></div>
-                <div class="row-2">
-                    <input id="pickerWeightInput" type="number" min="1" max="5000" step="1" value="150" placeholder="Масса (г)">
-                    <button id="pickerConfirmBtn" type="button" class="btn btn--primary">Добавить в приём</button>
+            <div id="pickerCatalogWrap" class="stack-sm">
+                <input id="pickerSearchInput" type="search" placeholder="Поиск блюда или продукта...">
+                <div id="pickerItemsList" class="picker-list"></div>
+                <div id="pickerConfirmBox" class="pill-box stack-xs hidden">
+                    <div id="pickerSelectedLabel" class="small"></div>
+                    <div class="row-2">
+                        <input id="pickerWeightInput" type="number" min="1" max="5000" step="1" value="150" placeholder="Масса (г)">
+                        <button id="pickerConfirmBtn" type="button" class="btn btn--primary">Добавить в приём</button>
+                    </div>
                 </div>
             </div>
+            <form id="pickerQuickCalForm" class="stack-sm hidden" novalidate>
+                <div class="field">
+                    <label for="quickCalNameInput">Название (необязательно)</label>
+                    <input id="quickCalNameInput" type="text" placeholder="Обед в кафе">
+                </div>
+                <div class="row-2">
+                    <div class="field">
+                        <label for="quickCalInput">Калории (ккал) *</label>
+                        <input id="quickCalInput" type="number" min="1" max="5000" step="1" placeholder="550" required>
+                    </div>
+                    <div class="field">
+                        <label for="quickFiberInput">Клетчатка (г, опц.)</label>
+                        <input id="quickFiberInput" type="number" min="0" max="200" step="0.1" placeholder="0">
+                    </div>
+                </div>
+                <div class="row-3">
+                    <div class="field">
+                        <label for="quickProtInput">Белки (г)</label>
+                        <input id="quickProtInput" type="number" min="0" max="500" step="0.1" placeholder="0">
+                    </div>
+                    <div class="field">
+                        <label for="quickFatInput">Жиры (г)</label>
+                        <input id="quickFatInput" type="number" min="0" max="500" step="0.1" placeholder="0">
+                    </div>
+                    <div class="field">
+                        <label for="quickCarbInput">Углеводы (г)</label>
+                        <input id="quickCarbInput" type="number" min="0" max="500" step="0.1" placeholder="0">
+                    </div>
+                </div>
+                <button type="submit" class="btn btn--primary">Добавить быстрые калории</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО КОПИРОВАНИЯ РАЦИОНА -->
+    <div id="copyDiaryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="copyDiaryTitle">
+        <div class="modal-card water-modal__card stack-sm">
+            <div class="card__head">
+                <h2 id="copyDiaryTitle">Копировать рацион</h2>
+                <button id="closeCopyDiaryBtn" type="button" class="btn btn--outline btn--sm">✕</button>
+            </div>
+            <div id="copyDiaryDesc" class="muted small"></div>
+            <div class="row-2">
+                <button type="button" id="copyFromYesterdayActionBtn" class="btn btn--outline">Скопировать со вчера на текущий день</button>
+            </div>
+            <div class="divider"></div>
+            <div class="field">
+                <label for="copyTargetDateInput">Или скопировать текущий день на дату:</label>
+                <input id="copyTargetDateInput" type="date">
+            </div>
+            <button type="button" id="confirmCopyToDateBtn" class="btn btn--primary">Скопировать на выбранную дату</button>
         </div>
     </div>
 </main>

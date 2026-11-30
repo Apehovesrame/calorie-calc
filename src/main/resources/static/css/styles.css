@@ -1146,6 +1146,104 @@ input:focus, select:focus, textarea:focus {
     cursor: pointer;
 }
 
+.insights-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.pill--streak {
+    background: rgba(245, 158, 11, 0.14);
+    color: #d97706;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.pill--score {
+    background: rgba(13, 148, 136, 0.14);
+    color: var(--primary);
+    border: 1px solid rgba(13, 148, 136, 0.3);
+}
+
+.progress--fiber {
+    background: #10b981;
+}
+
+.insights-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.85rem;
+}
+
+.meal-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.meal-card__btns {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.meal-card__copy {
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.meal-card__copy:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.activity-form {
+    display: grid;
+    grid-template-columns: 1.2fr 1.2fr 78px auto;
+    gap: 8px;
+    align-items: center;
+}
+
+.mood-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mood-chip {
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.mood-chip.active {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #fff;
+}
+
+@media (max-width: 720px) {
+    .activity-form {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
 /* Адаптивность для планшетов и смартфонов */
 @media (max-width: 920px) {
     .grid-main { grid-template-columns: 1fr; }

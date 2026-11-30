@@ -60,6 +60,9 @@ public class RecipeEntity {
     @Column(name = "total_carbs", nullable = false)
     private double totalCarbs;
 
+    @Column(name = "total_fiber")
+    private Double totalFiber = 0.0;
+
     @OneToMany(mappedBy = "recipe", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<RecipeIngredientEntity> ingredients = new ArrayList<>();
 
@@ -107,6 +110,9 @@ public class RecipeEntity {
 
     public double getTotalCarbs() { return totalCarbs; }
     public void setTotalCarbs(double totalCarbs) { this.totalCarbs = totalCarbs; }
+
+    public double getTotalFiber() { return totalFiber != null ? totalFiber : 0.0; }
+    public void setTotalFiber(Double totalFiber) { this.totalFiber = totalFiber != null ? totalFiber : 0.0; }
 
     public List<RecipeIngredientEntity> getIngredients() { return ingredients; }
     public void setIngredients(List<RecipeIngredientEntity> ingredients) { this.ingredients = ingredients; }

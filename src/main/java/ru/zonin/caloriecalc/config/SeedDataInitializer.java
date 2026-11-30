@@ -4,8 +4,10 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import ru.zonin.caloriecalc.domain.entity.ActivityLogEntity;
 import ru.zonin.caloriecalc.domain.entity.BodyMeasurementEntity;
 import ru.zonin.caloriecalc.domain.entity.CategoryEntity;
+import ru.zonin.caloriecalc.domain.entity.DailyNoteEntity;
 import ru.zonin.caloriecalc.domain.entity.DiaryEntryEntity;
 import ru.zonin.caloriecalc.domain.entity.ProductEntity;
 import ru.zonin.caloriecalc.domain.entity.RecipeEntity;
@@ -13,14 +15,17 @@ import ru.zonin.caloriecalc.domain.entity.RecipeIngredientEntity;
 import ru.zonin.caloriecalc.domain.entity.UserEntity;
 import ru.zonin.caloriecalc.domain.entity.WaterLogEntity;
 import ru.zonin.caloriecalc.domain.enums.ActivityLevel;
+import ru.zonin.caloriecalc.domain.enums.ActivityType;
 import ru.zonin.caloriecalc.domain.enums.CategoryType;
 import ru.zonin.caloriecalc.domain.enums.DiaryItemType;
 import ru.zonin.caloriecalc.domain.enums.FitnessGoal;
 import ru.zonin.caloriecalc.domain.enums.Gender;
 import ru.zonin.caloriecalc.domain.enums.MealType;
 import ru.zonin.caloriecalc.domain.enums.UserRole;
+import ru.zonin.caloriecalc.repository.ActivityLogRepository;
 import ru.zonin.caloriecalc.repository.BodyMeasurementRepository;
 import ru.zonin.caloriecalc.repository.CategoryRepository;
+import ru.zonin.caloriecalc.repository.DailyNoteRepository;
 import ru.zonin.caloriecalc.repository.DiaryEntryRepository;
 import ru.zonin.caloriecalc.repository.ProductRepository;
 import ru.zonin.caloriecalc.repository.RecipeRepository;
@@ -45,6 +50,8 @@ public class SeedDataInitializer implements CommandLineRunner {
     private final DiaryEntryRepository diaryRepository;
     private final WaterLogRepository waterRepository;
     private final BodyMeasurementRepository measurementRepository;
+    private final ActivityLogRepository activityRepository;
+    private final DailyNoteRepository noteRepository;
     private final PasswordEncoder passwordEncoder;
     private final NutritionCalculationService nutritionService;
 
@@ -56,6 +63,8 @@ public class SeedDataInitializer implements CommandLineRunner {
         DiaryEntryRepository diaryRepository,
         WaterLogRepository waterRepository,
         BodyMeasurementRepository measurementRepository,
+        ActivityLogRepository activityRepository,
+        DailyNoteRepository noteRepository,
         PasswordEncoder passwordEncoder,
         NutritionCalculationService nutritionService
     ) {
@@ -66,6 +75,8 @@ public class SeedDataInitializer implements CommandLineRunner {
         this.diaryRepository = diaryRepository;
         this.waterRepository = waterRepository;
         this.measurementRepository = measurementRepository;
+        this.activityRepository = activityRepository;
+        this.noteRepository = noteRepository;
         this.passwordEncoder = passwordEncoder;
         this.nutritionService = nutritionService;
     }
@@ -205,6 +216,25 @@ public class SeedDataInitializer implements CommandLineRunner {
         m.setWaistCm(89.0);
         m.setHipsCm(99.0);
         measurementRepository.save(m);
+
+        ActivityLogEntity act = new ActivityLogEntity();
+        act.setUser(demoUser);
+        act.setDateIso(today.toString());
+        act.setTimeHhMm("18:30");
+        act.setActivityType(ActivityType.WALKING);
+        act.setTitle("Вечерняя прогулка");
+        act.setDurationMin(35);
+        act.setCaloriesBurned(nutritionService.calculateActivityCalories(ActivityType.WALKING, 35, 78.5));
+        activityRepository.save(act);
+
+        DailyNoteEntity note = new DailyNoteEntity();
+        note.setUser(demoUser);
+        note.setDateIso(today.toString());
+        note.setSleepHours(7.5);
+        note.setEnergyLevel(4);
+        note.setMood("GOOD");
+        note.setNoteText("Хорошее самочувствие, держу баланс БЖУ и воды.");
+        noteRepository.save(note);
     }
 
     private ProductEntity saveProduct(
@@ -232,7 +262,8 @@ public class SeedDataInitializer implements CommandLineRunner {
     ) {
         var inputs = parts.stream().map(p -> new NutritionCalculationService.IngredientInput(
             p.product().getCaloriesPer100g(), p.product().getProteinPer100g(),
-            p.product().getFatPer100g(), p.product().getCarbsPer100g(), p.grams()
+            p.product().getFatPer100g(), p.product().getCarbsPer100g(),
+            p.product().getFiberPer100g(), p.grams()
         )).toList();
         var totals = nutritionService.calculateRecipeTotals(inputs);
 
@@ -250,6 +281,7 @@ public class SeedDataInitializer implements CommandLineRunner {
         r.setTotalProtein(totals.protein());
         r.setTotalFat(totals.fat());
         r.setTotalCarbs(totals.carbs());
+        r.setTotalFiber(totals.fiber());
         for (RecipePart part : parts) {
             r.getIngredients().add(new RecipeIngredientEntity(r, part.product(), part.grams()));
         }
@@ -271,12 +303,14 @@ public class SeedDataInitializer implements CommandLineRunner {
         e.setProtein(nutritionService.round1(r.getTotalProtein() * factor));
         e.setFat(nutritionService.round1(r.getTotalFat() * factor));
         e.setCarbs(nutritionService.round1(r.getTotalCarbs() * factor));
+        e.setFiber(nutritionService.round1(r.getTotalFiber() * factor));
         diaryRepository.save(e);
     }
 
     private void saveProductDiary(UserEntity user, String dateIso, String time, MealType meal, ProductEntity p, double grams) {
         var calc = nutritionService.calculatePortion(
-            p.getCaloriesPer100g(), p.getProteinPer100g(), p.getFatPer100g(), p.getCarbsPer100g(), grams
+            p.getCaloriesPer100g(), p.getProteinPer100g(), p.getFatPer100g(),
+            p.getCarbsPer100g(), p.getFiberPer100g(), grams
         );
         DiaryEntryEntity e = new DiaryEntryEntity();
         e.setUser(user);
@@ -291,6 +325,7 @@ public class SeedDataInitializer implements CommandLineRunner {
         e.setProtein(calc.protein());
         e.setFat(calc.fat());
         e.setCarbs(calc.carbs());
+        e.setFiber(calc.fiber());
         diaryRepository.save(e);
     }
 }

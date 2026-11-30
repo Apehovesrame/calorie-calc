@@ -55,13 +55,32 @@ public class DiaryController {
     }
 
     @PostMapping
-    @Operation(summary = "Добавить продукт или блюдо в дневник питания")
+    @Operation(summary = "Добавить продукт, блюдо или быстрые калории в дневник питания")
     public ResponseEntity<DiaryAndTrackingDtos.DiaryEntryDto> addDiaryEntry(
         @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
         @Valid @RequestBody DiaryAndTrackingDtos.CreateDiaryEntryRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(diaryService.addDiaryEntry(principal.userId(), request));
+    }
+
+    @PostMapping("/copy")
+    @Operation(summary = "Скопировать весь день или отдельный приём пищи на другую дату")
+    public ResponseEntity<List<DiaryAndTrackingDtos.DiaryEntryDto>> copyDiaryEntries(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Valid @RequestBody DiaryAndTrackingDtos.CopyDiaryRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(diaryService.copyDiaryEntries(principal.userId(), request));
+    }
+
+    @GetMapping("/insights")
+    @Operation(summary = "Стрик, прогноз цели и индекс качества дня (0–100)")
+    public ResponseEntity<DiaryAndTrackingDtos.DiaryInsightsDto> getDiaryInsights(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Parameter(description = "Дата yyyy-MM-dd", example = "2026-11-30") @RequestParam String date
+    ) {
+        return ResponseEntity.ok(diaryService.getDiaryInsights(principal.userId(), date));
     }
 
     @PatchMapping("/{id}")

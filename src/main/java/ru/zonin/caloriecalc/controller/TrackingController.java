@@ -99,4 +99,51 @@ public class TrackingController {
         trackingService.deleteMeasurement(principal.userId(), id);
         return ResponseEntity.noContent().build();
     }
+
+    @GetMapping("/activities")
+    @Operation(summary = "Тренировки и физическая активность за дату")
+    public ResponseEntity<List<DiaryAndTrackingDtos.ActivityLogDto>> getActivities(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Parameter(description = "Дата yyyy-MM-dd", example = "2026-11-30") @RequestParam String date
+    ) {
+        return ResponseEntity.ok(trackingService.getActivities(principal.userId(), date));
+    }
+
+    @PostMapping("/activities")
+    @Operation(summary = "Добавить физическую активность (с расчётом сожжённых калорий)")
+    public ResponseEntity<DiaryAndTrackingDtos.ActivityLogDto> addActivity(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Valid @RequestBody DiaryAndTrackingDtos.CreateActivityRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(trackingService.addActivity(principal.userId(), request));
+    }
+
+    @DeleteMapping("/activities/{id}")
+    @Operation(summary = "Удалить запись активности по ID")
+    public ResponseEntity<Void> deleteActivity(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @PathVariable Long id
+    ) {
+        trackingService.deleteActivity(principal.userId(), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/notes")
+    @Operation(summary = "Получить заметку и самочувствие за день")
+    public ResponseEntity<DiaryAndTrackingDtos.DailyNoteDto> getDailyNote(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Parameter(description = "Дата yyyy-MM-dd", example = "2026-11-30") @RequestParam String date
+    ) {
+        return ResponseEntity.ok(trackingService.getDailyNote(principal.userId(), date));
+    }
+
+    @PutMapping("/notes")
+    @Operation(summary = "Сохранить заметку, сон, энергию и настроение за день")
+    public ResponseEntity<DiaryAndTrackingDtos.DailyNoteDto> upsertDailyNote(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Valid @RequestBody DiaryAndTrackingDtos.UpsertDailyNoteRequest request
+    ) {
+        return ResponseEntity.ok(trackingService.upsertDailyNote(principal.userId(), request));
+    }
 }

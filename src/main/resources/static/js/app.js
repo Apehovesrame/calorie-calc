@@ -15,6 +15,9 @@
         recipes: [],
         diary: [],
         waterLogs: [],
+        activities: [],
+        dailyNote: null,
+        insights: null,
         measurements: [],
         notifications: null,
         historyItems: [],
@@ -32,10 +35,16 @@
             tab: 'recent',
             selected: null
         },
+        copyModalMealType: null,
+        selectedMood: '',
         diarySettings: (() => {
             const defaults = {
                 showSummary: true,
+                showFiberBar: true,
+                showInsightsBar: true,
                 showWater: true,
+                showActivityTracker: true,
+                showDailyNote: true,
                 showWeightQuick: true,
                 visibleMeals: ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']
             };
@@ -45,7 +54,11 @@
                 const meals = Array.isArray(raw.visibleMeals) && raw.visibleMeals.length > 0 ? raw.visibleMeals : defaults.visibleMeals;
                 return {
                     showSummary: raw.showSummary !== false,
+                    showFiberBar: raw.showFiberBar !== false,
+                    showInsightsBar: raw.showInsightsBar !== false,
                     showWater: raw.showWater !== false,
+                    showActivityTracker: raw.showActivityTracker !== false,
+                    showDailyNote: raw.showDailyNote !== false,
                     showWeightQuick: raw.showWeightQuick !== false,
                     visibleMeals: meals
                 };
@@ -247,14 +260,24 @@
     async function refreshDayLogs() {
         const date = $('diaryDateInput').value || todayIso();
         $('diaryDatePretty').textContent = formatPrettyDiaryDate(date);
-        const [diary, waterLogs] = await Promise.all([
-            apiFetch(`/api/diary?date=${encodeURIComponent(date)}`),
-            apiFetch(`/api/tracking/water?date=${encodeURIComponent(date)}`)
+        const enc = encodeURIComponent(date);
+        const [diary, waterLogs, activities, dailyNote, insights] = await Promise.all([
+            apiFetch(`/api/diary?date=${enc}`),
+            apiFetch(`/api/tracking/water?date=${enc}`),
+            apiFetch(`/api/tracking/activities?date=${enc}`).catch(() => []),
+            apiFetch(`/api/tracking/notes?date=${enc}`).catch(() => null),
+            apiFetch(`/api/diary/insights?date=${enc}`).catch(() => null)
         ]);
         state.diary = diary;
         state.waterLogs = waterLogs;
+        state.activities = Array.isArray(activities) ? activities : [];
+        state.dailyNote = dailyNote;
+        state.insights = insights;
         renderDiarySummaryAndMeals();
         renderWaterBalance();
+        renderActivities();
+        renderDailyNote();
+        renderInsights();
     }
 
     async function refreshRecentHistory() {
@@ -290,13 +313,18 @@
             cal: acc.cal + e.calories,
             p: acc.p + e.protein,
             f: acc.f + e.fat,
-            c: acc.c + e.carbs
-        }), { cal: 0, p: 0, f: 0, c: 0 });
+            c: acc.c + e.carbs,
+            fiber: acc.fiber + (e.fiber || 0)
+        }), { cal: 0, p: 0, f: 0, c: 0, fiber: 0 });
+        const burned = state.activities.reduce((s, a) => s + (a.caloriesBurned || 0), 0);
+        const effectiveTarget = u.dailyCaloriesTarget + Math.round(burned);
 
         $('sumCaloriesValue').textContent = Math.round(tot.cal);
-        $('sumCaloriesTarget').textContent = `/ ${u.dailyCaloriesTarget} ккал`;
+        $('sumCaloriesTarget').textContent = burned > 0
+            ? `/ ${effectiveTarget} ккал (+${Math.round(burned)})`
+            : `/ ${u.dailyCaloriesTarget} ккал`;
         const circ = 314;
-        const calRatio = Math.min(1, tot.cal / Math.max(1, u.dailyCaloriesTarget));
+        const calRatio = Math.min(1, tot.cal / Math.max(1, effectiveTarget));
         $('calorieRingArc').style.strokeDashoffset = String(circ * (1 - calRatio));
 
         const setBar = (barId, labelId, val, target) => {
@@ -306,6 +334,7 @@
         setBar('sumProteinBar', 'sumProteinLabel', tot.p, u.proteinTargetG);
         setBar('sumFatBar', 'sumFatLabel', tot.f, u.fatTargetG);
         setBar('sumCarbsBar', 'sumCarbsLabel', tot.c, u.carbsTargetG);
+        setBar('sumFiberBar', 'sumFiberLabel', tot.fiber, 30);
 
         $('entriesCountBadge').textContent = `${state.diary.length} позиций за день`;
         $('diaryWeightQuickSub').textContent = `Сейчас: ${Number(u.weightKg || 0).toFixed(1)} кг • Цель: ${Number(u.targetWeightKg || 0).toFixed(1)} кг`;
@@ -321,10 +350,10 @@
                     <div class="item-row">
                         <div>
                             <div><strong>${escapeHtml(e.itemName)}</strong></div>
-                            <div class="item-row__meta">${e.weightGrams} г • ${e.calories} ккал (Б ${e.protein} / Ж ${e.fat} / У ${e.carbs})</div>
+                            <div class="item-row__meta">${e.itemType === 'QUICK' ? 'Быстрая запись' : `${e.weightGrams} г`} • ${e.calories} ккал (Б ${e.protein} / Ж ${e.fat} / У ${e.carbs}${e.fiber > 0 ? ` / Кл ${e.fiber}` : ''})</div>
                         </div>
                         <div class="item-row__actions">
-                            <button type="button" class="btn btn--outline btn--sm" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изм.</button>
+                            ${e.itemType !== 'QUICK' ? `<button type="button" class="btn btn--outline btn--sm" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изм.</button>` : ''}
                             <button type="button" class="btn btn--danger btn--sm" data-del-diary="${e.id}">×</button>
                         </div>
                     </div>
@@ -338,7 +367,10 @@
                             <div class="meal-card__title">${meal.title} <span class="meal-card__chev">${isOpen ? '▾' : '▸'}</span></div>
                             <div class="meal-card__sub">${mealKcal} / ${mealTarget} ккал • поз.: ${entries.length}</div>
                         </div>
-                        <button type="button" class="meal-card__plus" data-open-meal="${meal.type}" title="Добавить в ${meal.title}">+</button>
+                        <div class="meal-card__btns">
+                            <button type="button" class="meal-card__copy" data-copy-meal="${meal.type}" title="Скопировать ${meal.title}">Копир.</button>
+                            <button type="button" class="meal-card__plus" data-open-meal="${meal.type}" title="Добавить в ${meal.title}">+</button>
+                        </div>
                     </div>
                     <div class="stack-xs ${isOpen ? '' : 'hidden'}">
                         ${itemsHtml}
@@ -347,6 +379,56 @@
             `;
         }).join('');
         applyDiaryVisibility();
+    }
+
+    function renderInsights() {
+        const ins = state.insights;
+        if (!ins) {
+            $('diaryStreakBadge').textContent = '🔥 Серия: 0 дн.';
+            $('diaryScoreBadge').textContent = 'Индекс дня: —';
+            $('diaryActivitySummaryText').textContent = 'Активность: 0 ккал';
+            $('diaryForecastText').textContent = 'Прогноз цели: недостаточно данных';
+            return;
+        }
+        $('diaryStreakBadge').textContent = `🔥 Серия: ${ins.streakDays} дн.`;
+        $('diaryScoreBadge').textContent = ins.score > 0 ? `Индекс дня: ${ins.score} / 100 (${ins.scoreLabel})` : 'Индекс дня: 0 / 100';
+        $('diaryScoreBadge').title = `Калории: ${ins.calorieScore}/40 • БЖУ: ${ins.macroScore}/30 • Вода: ${ins.waterScore}/15 • Клетчатка: ${ins.fiberScore}/15`;
+        const burned = Math.round(ins.burnedCalories || 0);
+        const remaining = Math.round((state.user.dailyCaloriesTarget + burned) - (ins.consumedCalories || 0));
+        $('diaryActivitySummaryText').textContent = `Активность: ${burned > 0 ? `−${burned}` : '0'} ккал • ${remaining >= 0 ? `Остаток: ${remaining} ккал` : `Перебор: ${-remaining} ккал`}`;
+        $('diaryForecastText').textContent = ins.forecastSummary || 'Прогноз цели: —';
+    }
+
+    function renderActivities() {
+        const burned = Math.round(state.activities.reduce((s, a) => s + (a.caloriesBurned || 0), 0));
+        $('activityTotalBadge').textContent = `${burned} ккал сожжено`;
+        const wrap = $('activityList');
+        if (state.activities.length === 0) {
+            wrap.innerHTML = '<div class="muted small">Тренировок за эту дату пока нет.</div>';
+            return;
+        }
+        wrap.innerHTML = state.activities.map((a) => `
+            <div class="item-row">
+                <div>
+                    <div><strong>${escapeHtml(a.title)}</strong> <span class="muted small">(${escapeHtml(a.activityTypeName)})</span></div>
+                    <div class="item-row__meta">${a.timeHhMm} • ${a.durationMin} мин • −${Math.round(a.caloriesBurned)} ккал</div>
+                </div>
+                <button type="button" class="btn btn--danger btn--sm" data-del-act="${a.id}">×</button>
+            </div>
+        `).join('');
+    }
+
+    function renderDailyNote() {
+        const n = state.dailyNote || { sleepHours: null, energyLevel: null, mood: '', noteText: '' };
+        state.selectedMood = n.mood || '';
+        const moodLabels = { GREAT: 'Отлично', GOOD: 'Хорошее', NEUTRAL: 'Обычное', TIRED: 'Устал', STRESSED: 'Стресс' };
+        $('noteMoodBadge').textContent = state.selectedMood ? (moodLabels[state.selectedMood] || state.selectedMood) : 'За дату';
+        document.querySelectorAll('#noteMoodChips .mood-chip').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-mood') === state.selectedMood);
+        });
+        $('noteSleepInput').value = n.sleepHours != null ? n.sleepHours : '';
+        $('noteEnergySelect').value = n.energyLevel != null ? String(n.energyLevel) : '';
+        $('noteTextInput').value = n.noteText || '';
     }
 
     function currentWaterTotalMl() {
@@ -379,6 +461,10 @@
         document.querySelectorAll('#pickerTabBar .nav-tab').forEach((btn) => {
             btn.classList.toggle('active', btn.getAttribute('data-picker-tab') === tab);
         });
+        const isQuick = tab === 'quick';
+        $('pickerCatalogWrap').classList.toggle('hidden', isQuick);
+        $('pickerQuickCalForm').classList.toggle('hidden', !isQuick);
+        if (isQuick) return;
 
         let rows = [];
         if (tab === 'products') {
@@ -627,9 +713,17 @@
     function applyDiaryVisibility() {
         const s = state.diarySettings;
         $('diarySummaryCard').classList.toggle('hidden', !s.showSummary);
+        $('sumFiberRow').classList.toggle('hidden', !s.showFiberBar);
+        $('diaryInsightsBar').classList.toggle('hidden', !s.showInsightsBar);
+        $('diaryStreakBadge').classList.toggle('hidden', !s.showInsightsBar);
+        $('diaryScoreBadge').classList.toggle('hidden', !s.showInsightsBar);
         $('diaryWaterCard').classList.toggle('hidden', !s.showWater);
         $('diaryTopGrid').classList.toggle('hidden', !s.showSummary && !s.showWater);
         $('diaryTopGrid').style.gridTemplateColumns = (s.showSummary && s.showWater) ? '' : '1fr';
+        $('diaryActivityCard').classList.toggle('hidden', !s.showActivityTracker);
+        $('diaryNoteCard').classList.toggle('hidden', !s.showDailyNote);
+        $('diaryTrackersGrid').classList.toggle('hidden', !s.showActivityTracker && !s.showDailyNote);
+        $('diaryTrackersGrid').style.gridTemplateColumns = (s.showActivityTracker && s.showDailyNote) ? '' : '1fr';
         $('diaryWeightQuickCard').classList.toggle('hidden', !s.showWeightQuick);
     }
 
@@ -711,6 +805,20 @@
                     </div>
                     <input type="checkbox" data-toggle-setting="showSummary" ${s.showSummary ? 'checked' : ''}>
                 </label>
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Шкала клетчатки (г / 30 г)</strong></div>
+                        <div class="small muted">Пищевые волокна под шкалами БЖУ</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showFiberBar" ${s.showFiberBar ? 'checked' : ''}>
+                </label>
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Стрик, индекс дня и прогноз цели</strong></div>
+                        <div class="small muted">Серия дней, оценка 0–100 и прогноз веса</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showInsightsBar" ${s.showInsightsBar ? 'checked' : ''}>
+                </label>
             `;
             return;
         }
@@ -723,6 +831,20 @@
                         <div class="small muted">Счётчик воды с кнопками − / + 250 мл</div>
                     </div>
                     <input type="checkbox" data-toggle-setting="showWater" ${s.showWater ? 'checked' : ''}>
+                </label>
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Активность и тренировки</strong></div>
+                        <div class="small muted">Учёт сожжённых калорий и тренировок</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showActivityTracker" ${s.showActivityTracker ? 'checked' : ''}>
+                </label>
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Заметки и самочувствие</strong></div>
+                        <div class="small muted">Сон, энергия, настроение и комментарий к дню</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showDailyNote" ${s.showDailyNote ? 'checked' : ''}>
                 </label>
                 <label class="settings-toggle-row">
                     <div>
@@ -1279,7 +1401,69 @@
             refreshDayLogs().catch((e) => showToast(e.message, true));
         });
 
+        const runCopyDiary = async (sourceDateIso, targetDateIso, mealType) => {
+            try {
+                const copied = await apiFetch('/api/diary/copy', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        sourceDateIso,
+                        targetDateIso,
+                        mealType: mealType || null
+                    })
+                });
+                $('copyDiaryModal').classList.add('hidden');
+                if (targetDateIso !== ($('diaryDateInput').value || todayIso())) {
+                    $('diaryDateInput').value = targetDateIso;
+                }
+                await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
+                showToast(`Скопировано позиций: ${Array.isArray(copied) ? copied.length : 1}`);
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        };
+
+        const openCopyModal = (mealType) => {
+            state.copyModalMealType = mealType || null;
+            const cur = $('diaryDateInput').value || todayIso();
+            const mealLabel = mealType
+                ? (MEALS.find((m) => m.type === mealType)?.title || mealType)
+                : 'весь рацион за день';
+            $('copyDiaryTitle').textContent = mealType ? `Копировать: ${mealLabel}` : 'Копировать рацион дня';
+            $('copyDiaryDesc').textContent = `Будет скопирован ${mealLabel} относительно выбранной даты (${formatPrettyDiaryDate(cur)}).`;
+            $('copyTargetDateInput').value = shiftIsoDate(cur, 1);
+            $('copyDiaryModal').classList.remove('hidden');
+        };
+
+        $('copyDayFromYesterdayBtn').addEventListener('click', () => {
+            const cur = $('diaryDateInput').value || todayIso();
+            runCopyDiary(shiftIsoDate(cur, -1), cur, null);
+        });
+        $('copyDayToDateBtn').addEventListener('click', () => openCopyModal(null));
+        $('closeCopyDiaryBtn').addEventListener('click', () => $('copyDiaryModal').classList.add('hidden'));
+        $('copyDiaryModal').addEventListener('click', (e) => {
+            if (e.target === $('copyDiaryModal')) $('copyDiaryModal').classList.add('hidden');
+        });
+        $('copyFromYesterdayActionBtn').addEventListener('click', () => {
+            const cur = $('diaryDateInput').value || todayIso();
+            runCopyDiary(shiftIsoDate(cur, -1), cur, state.copyModalMealType);
+        });
+        $('confirmCopyToDateBtn').addEventListener('click', () => {
+            const cur = $('diaryDateInput').value || todayIso();
+            const target = $('copyTargetDateInput').value;
+            if (!target) {
+                showToast('Укажите целевую дату', true);
+                return;
+            }
+            runCopyDiary(cur, target, state.copyModalMealType);
+        });
+
         $('mealCardsGrid').addEventListener('click', async (e) => {
+            const copyBtn = e.target.closest('[data-copy-meal]');
+            if (copyBtn) {
+                e.stopPropagation();
+                openCopyModal(copyBtn.getAttribute('data-copy-meal'));
+                return;
+            }
             const plusBtn = e.target.closest('[data-open-meal]');
             if (plusBtn) {
                 e.stopPropagation();
@@ -1377,6 +1561,108 @@
             } catch (err) { showToast(err.message, true); }
         });
 
+        $('pickerQuickCalForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const cal = Number(($('quickCalInput').value || '').replace(',', '.'));
+            if (!Number.isFinite(cal) || cal < 1 || cal > 5000) {
+                showToast('Укажите калорийность от 1 до 5000 ккал', true);
+                return;
+            }
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const name = ($('quickCalNameInput').value || '').trim() || 'Быстрые калории';
+            try {
+                await apiFetch('/api/diary', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        dateIso: $('diaryDateInput').value || todayIso(),
+                        timeHhMm: `${hh}:${mm}`,
+                        mealType: state.picker.mealType,
+                        itemType: 'QUICK',
+                        itemName: name,
+                        weightGrams: 100.0,
+                        calories: cal,
+                        protein: optNumber('quickProtInput') || 0,
+                        fat: optNumber('quickFatInput') || 0,
+                        carbs: optNumber('quickCarbInput') || 0,
+                        fiber: optNumber('quickFiberInput') || 0
+                    })
+                });
+                $('quickCalNameInput').value = '';
+                $('quickCalInput').value = '';
+                $('quickProtInput').value = '';
+                $('quickFatInput').value = '';
+                $('quickCarbInput').value = '';
+                $('quickFiberInput').value = '';
+                state.expandedMeals[state.picker.mealType] = true;
+                $('foodPickerModal').classList.add('hidden');
+                await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
+                showToast(`Добавлено: ${name} (${Math.round(cal)} ккал)`);
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('addActivityForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const durationMin = Math.round(Number(($('actDurationInput').value || '').replace(',', '.')));
+            if (!Number.isFinite(durationMin) || durationMin < 1 || durationMin > 600) {
+                showToast('Укажите длительность от 1 до 600 мин', true);
+                return;
+            }
+            try {
+                await apiFetch('/api/tracking/activities', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        dateIso: $('diaryDateInput').value || todayIso(),
+                        activityType: $('actTypeSelect').value,
+                        title: ($('actTitleInput').value || '').trim() || null,
+                        durationMin
+                    })
+                });
+                $('actTitleInput').value = '';
+                await refreshDayLogs();
+                showToast('Активность добавлена');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('activityList').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-del-act]');
+            if (!btn) return;
+            try {
+                await apiFetch(`/api/tracking/activities/${btn.getAttribute('data-del-act')}`, { method: 'DELETE' });
+                await refreshDayLogs();
+                showToast('Запись активности удалена');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('noteMoodChips').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-mood]');
+            if (!btn) return;
+            const m = btn.getAttribute('data-mood');
+            state.selectedMood = state.selectedMood === m ? '' : m;
+            document.querySelectorAll('#noteMoodChips .mood-chip').forEach((chip) => {
+                chip.classList.toggle('active', chip.getAttribute('data-mood') === state.selectedMood);
+            });
+        });
+
+        $('saveDailyNoteBtn').addEventListener('click', async () => {
+            try {
+                const energyRaw = $('noteEnergySelect').value;
+                state.dailyNote = await apiFetch('/api/tracking/notes', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        dateIso: $('diaryDateInput').value || todayIso(),
+                        sleepHours: optNumber('noteSleepInput'),
+                        energyLevel: energyRaw ? Number(energyRaw) : null,
+                        mood: state.selectedMood || null,
+                        noteText: $('noteTextInput').value || ''
+                    })
+                });
+                renderDailyNote();
+                showToast('Заметка за день сохранена');
+            } catch (err) { showToast(err.message, true); }
+        });
+
         const saveExactWaterMl = async (nextMl) => {
             const safeMl = Math.max(0, Math.min(5000, Math.round(Number(nextMl) || 0)));
             try {
@@ -1385,6 +1671,9 @@
                     body: JSON.stringify({ dateIso: $('diaryDateInput').value || todayIso(), amountMl: safeMl })
                 });
                 renderWaterBalance();
+                const date = $('diaryDateInput').value || todayIso();
+                state.insights = await apiFetch(`/api/diary/insights?date=${encodeURIComponent(date)}`).catch(() => state.insights);
+                renderInsights();
             } catch (err) { showToast(err.message, true); }
         };
 

@@ -59,6 +59,9 @@ public class DiaryEntryEntity {
     @Column(nullable = false)
     private double carbs;
 
+    @Column(name = "fiber")
+    private Double fiber = 0.0;
+
     public DiaryEntryEntity() {
     }
 
@@ -103,4 +106,7 @@ public class DiaryEntryEntity {
 
     public double getCarbs() { return carbs; }
     public void setCarbs(double carbs) { this.carbs = carbs; }
+
+    public double getFiber() { return fiber != null ? fiber : 0.0; }
+    public void setFiber(Double fiber) { this.fiber = fiber != null ? fiber : 0.0; }
 }

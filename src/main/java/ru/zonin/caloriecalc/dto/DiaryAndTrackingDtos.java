@@ -38,10 +38,12 @@ public final class DiaryAndTrackingDtos {
         @Schema(description = "Жиры (г)", example = "8.7")
         double fat,
         @Schema(description = "Углеводы (г)", example = "72.1")
-        double carbs
+        double carbs,
+        @Schema(description = "Клетчатка (г)", example = "6.8")
+        double fiber
     ) {}
 
-    @Schema(description = "Запрос на добавление продукта или рецепта в дневник питания")
+    @Schema(description = "Запрос на добавление продукта, рецепта или быстрых калорий в дневник питания")
     public record CreateDiaryEntryRequest(
         @Schema(description = "Дата (yyyy-MM-dd)", example = "2026-11-29")
         @NotBlank(message = "Дата обязательна")
@@ -56,7 +58,7 @@ public final class DiaryAndTrackingDtos {
         @NotBlank(message = "Тип приёма пищи обязателен")
         String mealType,
 
-        @Schema(description = "Тип позиции (PRODUCT или RECIPE)", example = "PRODUCT")
+        @Schema(description = "Тип позиции (PRODUCT, RECIPE или QUICK)", example = "PRODUCT")
         @NotBlank(message = "Тип позиции обязателен")
         String itemType,
 
@@ -66,10 +68,48 @@ public final class DiaryAndTrackingDtos {
         @Schema(description = "ID рецепта (обязательно для RECIPE)")
         Long recipeId,
 
-        @Schema(description = "Масса порции в граммах (1–5000)", example = "180.0")
-        @DecimalMin(value = "1.0", message = "Масса должна быть >= 1 г")
+        @Schema(description = "Масса порции в граммах (1–5000, необязательно для QUICK)", example = "180.0")
+        @DecimalMin(value = "0.0", message = "Масса не может быть отрицательной")
         @DecimalMax(value = "5000.0", message = "Масса должна быть <= 5000 г")
-        double weightGrams
+        Double weightGrams,
+
+        @Schema(description = "Название (для QUICK-записи быстрых калорий)", example = "Бизнес-ланч в кафе")
+        @Size(max = 160)
+        String itemName,
+
+        @Schema(description = "Калорийность (обязательно для QUICK, 1–5000)", example = "550.0")
+        @DecimalMin(value = "1.0") @DecimalMax(value = "5000.0")
+        Double calories,
+
+        @Schema(description = "Белки, г (опционально для QUICK)")
+        @DecimalMin(value = "0.0") @DecimalMax(value = "500.0")
+        Double protein,
+
+        @Schema(description = "Жиры, г (опционально для QUICK)")
+        @DecimalMin(value = "0.0") @DecimalMax(value = "500.0")
+        Double fat,
+
+        @Schema(description = "Углеводы, г (опционально для QUICK)")
+        @DecimalMin(value = "0.0") @DecimalMax(value = "500.0")
+        Double carbs,
+
+        @Schema(description = "Клетчатка, г (опционально для QUICK)")
+        @DecimalMin(value = "0.0") @DecimalMax(value = "200.0")
+        Double fiber
+    ) {}
+
+    @Schema(description = "Запрос копирования рациона или приёма пищи на другую дату")
+    public record CopyDiaryRequest(
+        @Schema(description = "Исходная дата (yyyy-MM-dd)", example = "2026-11-29")
+        @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
+        String sourceDateIso,
+
+        @Schema(description = "Целевая дата (yyyy-MM-dd)", example = "2026-11-30")
+        @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
+        String targetDateIso,
+
+        @Schema(description = "Фильтр приёма пищи (BREAKFAST/LUNCH/DINNER/SNACK или null для копирования всего дня)")
+        String mealType
     ) {}
 
     @Schema(description = "Запрос изменения массы существующей записи дневника")
@@ -91,10 +131,98 @@ public final class DiaryAndTrackingDtos {
         double totalFat,
         @Schema(description = "Всего углеводов (г)", example = "192.0")
         double totalCarbs,
+        @Schema(description = "Всего клетчатки (г)", example = "24.5")
+        double totalFiber,
+        @Schema(description = "Сожжено активностью (ккал)", example = "320.0")
+        double burnedCalories,
         @Schema(description = "Всего выпито воды (мл)", example = "1750")
         int totalWaterMl,
         @Schema(description = "Количество записей", example = "5")
         int entriesCount
+    ) {
+        public DailySummaryDto(
+            String dateIso,
+            double totalCalories,
+            double totalProtein,
+            double totalFat,
+            double totalCarbs,
+            int totalWaterMl,
+            int entriesCount
+        ) {
+            this(dateIso, totalCalories, totalProtein, totalFat, totalCarbs, 0.0, 0.0, totalWaterMl, entriesCount);
+        }
+    }
+
+    @Schema(description = "Стрик, прогноз цели и индекс качества дня (0–100)")
+    public record DiaryInsightsDto(
+        String dateIso,
+        int streakDays,
+        int score,
+        String scoreLabel,
+        int calorieScore,
+        int macroScore,
+        int waterScore,
+        int fiberScore,
+        double consumedCalories,
+        double burnedCalories,
+        double fiberGrams,
+        int fiberTargetG,
+        Integer forecastDaysToGoal,
+        String forecastDateIso,
+        String forecastSummary,
+        double avgDailyCalories
+    ) {}
+
+    @Schema(description = "Запись физической активности / тренировки")
+    public record ActivityLogDto(
+        Long id,
+        String dateIso,
+        String timeHhMm,
+        String activityType,
+        String activityTypeName,
+        String title,
+        int durationMin,
+        double caloriesBurned
+    ) {}
+
+    @Schema(description = "Запрос добавления физической активности")
+    public record CreateActivityRequest(
+        @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
+        String dateIso,
+        @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$")
+        String timeHhMm,
+        @NotBlank
+        String activityType,
+        @Size(max = 140)
+        String title,
+        @Min(1) @Max(600)
+        int durationMin,
+        @DecimalMin("1.0") @DecimalMax("5000.0")
+        Double caloriesOverride
+    ) {}
+
+    @Schema(description = "Заметка и самочувствие за день")
+    public record DailyNoteDto(
+        Long id,
+        String dateIso,
+        Double sleepHours,
+        Integer energyLevel,
+        String mood,
+        String noteText
+    ) {}
+
+    @Schema(description = "Запрос сохранения заметки и самочувствия за день")
+    public record UpsertDailyNoteRequest(
+        @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
+        String dateIso,
+        @DecimalMin("0.0") @DecimalMax("24.0")
+        Double sleepHours,
+        @Min(1) @Max(5)
+        Integer energyLevel,
+        @Size(max = 30)
+        String mood,
+        @Size(max = 1000)
+        String noteText
     ) {}
 
     @Schema(description = "Запись трекера воды")
