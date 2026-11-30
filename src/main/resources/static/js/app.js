@@ -620,18 +620,183 @@
         $('subWaterBtn').disabled = total <= 0;
     }
 
+    function showPickerBrowseView() {
+        $('pickerBrowseView').classList.remove('hidden');
+        $('pickerFoodDetailView').classList.add('hidden');
+        state.picker.selected = null;
+    }
+
     function openMealPicker(mealType) {
         const mealObj = MEALS.find((m) => m.type === mealType) || MEALS[0];
         state.picker.mealType = mealObj.type;
         state.picker.selected = null;
         state.picker.externalRows = [];
+        state.picker.externalLoading = false;
         $('pickerModalTitle').textContent = `Добавить в «${mealObj.title}»`;
         $('pickerSearchInput').value = '';
-        $('pickerConfirmBox').classList.add('hidden');
+        showPickerBrowseView();
         const modal = $('foodPickerModal');
         modal.classList.remove('hidden');
         bringModalToFront(modal);
         renderPickerItems();
+    }
+
+    function resolvePickerDetailModel(itemType, id, weightOverride = null, historyFallback = null, fromExternal = false) {
+        if (itemType === 'PRODUCT') {
+            const p = state.products.find((x) => Number(x.id) === Number(id));
+            if (p) {
+                const favSet = new Set((state.favoriteProductIds || []).map(Number));
+                return {
+                    itemType: 'PRODUCT',
+                    id: p.id,
+                    name: p.name,
+                    subtitle: p.categoryName || 'Продукт',
+                    caloriesPer100g: Number(p.caloriesPer100g) || 0,
+                    proteinPer100g: Number(p.proteinPer100g) || 0,
+                    fatPer100g: Number(p.fatPer100g) || 0,
+                    carbsPer100g: Number(p.carbsPer100g) || 0,
+                    fiberPer100g: Number(p.fiberPer100g) || 0,
+                    defaultWeight: weightOverride || p.defaultServingG || 100,
+                    servingHintG: p.defaultServingG || 100,
+                    barcode: p.barcode || null,
+                    isVerified: !fromExternal && p.isVerified !== false,
+                    isFavorite: favSet.has(Number(p.id))
+                };
+            }
+        } else if (itemType === 'RECIPE') {
+            const r = state.recipes.find((x) => Number(x.id) === Number(id));
+            if (r) {
+                const totalW = Math.max(1, Number(r.totalWeightG) || 100);
+                const scale = 100 / totalW;
+                const servingW = Math.max(30, Math.round(totalW / Math.max(1, r.servingsCount || 1)));
+                return {
+                    itemType: 'RECIPE',
+                    id: r.id,
+                    name: r.name,
+                    subtitle: `${r.categoryName || 'Рецепт'} • блюдо ${Math.round(totalW)} г`,
+                    caloriesPer100g: Math.round((r.totalCalories * scale) * 10) / 10,
+                    proteinPer100g: Math.round((r.totalProtein * scale) * 10) / 10,
+                    fatPer100g: Math.round((r.totalFat * scale) * 10) / 10,
+                    carbsPer100g: Math.round((r.totalCarbs * scale) * 10) / 10,
+                    fiberPer100g: Math.round(((r.totalFiber || 0) * scale) * 10) / 10,
+                    defaultWeight: weightOverride || servingW,
+                    servingHintG: servingW,
+                    barcode: null,
+                    isVerified: !!r.isSystem,
+                    isFavorite: !!r.isFavorite
+                };
+            }
+        }
+        if (historyFallback) {
+            const w = Math.max(1, Number(historyFallback.weightGrams) || 100);
+            const scale = 100 / w;
+            return {
+                itemType,
+                id,
+                name: historyFallback.name,
+                subtitle: 'Из недавней истории',
+                caloriesPer100g: Math.round((Number(historyFallback.calories || 0) * scale) * 10) / 10,
+                proteinPer100g: Math.round((Number(historyFallback.protein || 0) * scale) * 10) / 10,
+                fatPer100g: Math.round((Number(historyFallback.fat || 0) * scale) * 10) / 10,
+                carbsPer100g: Math.round((Number(historyFallback.carbs || 0) * scale) * 10) / 10,
+                fiberPer100g: Math.round((Number(historyFallback.fiber || 0) * scale) * 10) / 10,
+                defaultWeight: w,
+                servingHintG: Math.round(w),
+                barcode: null,
+                isVerified: false,
+                isFavorite: false
+            };
+        }
+        return null;
+    }
+
+    function openPickerFoodDetail(detail) {
+        if (!detail) return;
+        state.picker.selected = detail;
+        $('pickerDetailHeaderTitle').textContent = detail.itemType === 'RECIPE' ? 'Блюдо / Рецепт' : 'Продукт';
+        $('pickerDetailName').textContent = detail.name;
+        $('pickerDetailSubtitle').textContent = detail.subtitle || '';
+        $('detailTargetMealSelect').value = state.picker.mealType || 'BREAKFAST';
+        $('pickerWeightInput').value = String(Math.max(1, Math.round(detail.defaultWeight || 100)));
+
+        const badgeParts = [];
+        if (detail.itemType === 'RECIPE') {
+            badgeParts.push('<span class="pill">✓ Домашний / системный рецепт</span>');
+        } else if (detail.isVerified) {
+            badgeParts.push('<span class="pill">✓ Мы проверили этот продукт</span>');
+        } else {
+            badgeParts.push('<span class="pill">Open Food Facts</span>');
+        }
+        if (detail.barcode) {
+            badgeParts.push(`<span class="pill">Штрихкод: ${escapeHtml(detail.barcode)}</span>`);
+        }
+        $('pickerDetailBadgeRow').innerHTML = `<div class="row-wrap">${badgeParts.join('')}</div>`;
+
+        const presets = [...new Set([50, 100, Math.round(detail.servingHintG || 150), 200])]
+            .filter((g) => g >= 10 && g <= 1000)
+            .sort((a, b) => a - b);
+        $('detailPortionPresets').innerHTML = presets.map((g) => {
+            const lbl = g === Math.round(detail.servingHintG) ? `Порция ${g} г` : `${g} г`;
+            return `<button type="button" class="mood-chip" data-detail-preset="${g}">${lbl}</button>`;
+        }).join('');
+
+        syncPickerDetailFavoriteIcon();
+        updatePickerFoodDetailMacros();
+        $('pickerBrowseView').classList.add('hidden');
+        $('pickerFoodDetailView').classList.remove('hidden');
+    }
+
+    function syncPickerDetailFavoriteIcon() {
+        const d = state.picker.selected;
+        const favBtn = $('pickerDetailFavBtn');
+        if (!d || !favBtn) return;
+        let isFav = false;
+        if (d.itemType === 'PRODUCT') {
+            isFav = (state.favoriteProductIds || []).map(Number).includes(Number(d.id));
+        } else if (d.itemType === 'RECIPE') {
+            const rec = state.recipes.find((r) => Number(r.id) === Number(d.id));
+            isFav = !!rec?.isFavorite;
+        }
+        favBtn.textContent = isFav ? '★' : '☆';
+        favBtn.classList.toggle('is-fav', isFav);
+    }
+
+    function updatePickerFoodDetailMacros() {
+        const d = state.picker.selected;
+        if (!d) return;
+        const w = Math.max(0, Number(($('pickerWeightInput').value || '').replace(',', '.')) || 0);
+        const factor = w / 100;
+        const kcal = Math.round(d.caloriesPer100g * factor);
+        const p = (d.proteinPer100g * factor).toFixed(1);
+        const f = (d.fatPer100g * factor).toFixed(1);
+        const c = (d.carbsPer100g * factor).toFixed(1);
+        const fib = (d.fiberPer100g * factor).toFixed(1);
+
+        $('pickerDetailCalories').textContent = `${kcal} Ккал`;
+        $('pickerDetailProt').textContent = `${p} г`;
+        $('pickerDetailFat').textContent = `${f} г`;
+        $('pickerDetailCarb').textContent = `${c} г`;
+
+        document.querySelectorAll('#detailPortionPresets [data-detail-preset]').forEach((btn) => {
+            btn.classList.toggle('active', Number(btn.getAttribute('data-detail-preset')) === Math.round(w));
+        });
+
+        const rows = [
+            { label: 'Калорийность', val: `${kcal} ккал`, per100: `${Math.round(d.caloriesPer100g)} ккал` },
+            { label: 'Белки', val: `${p} г`, per100: `${Number(d.proteinPer100g).toFixed(1)} г` },
+            { label: 'Жиры', val: `${f} г`, per100: `${Number(d.fatPer100g).toFixed(1)} г` },
+            { label: 'Углеводы', val: `${c} г`, per100: `${Number(d.carbsPer100g).toFixed(1)} г` },
+            { label: 'Клетчатка', val: `${fib} г`, per100: `${Number(d.fiberPer100g).toFixed(1)} г` }
+        ];
+        $('pickerDetailBreakdown').innerHTML = rows.map((r) => `
+            <div class="food-detail-row">
+                <span>${r.label}</span>
+                <div class="food-detail-row__vals">
+                    <span>${r.val}</span>
+                    <span class="small muted">(${r.per100} / 100 г)</span>
+                </div>
+            </div>
+        `).join('');
     }
 
     function renderPickerItems() {
@@ -667,7 +832,17 @@
                     defaultWeight: Math.min(500, Math.max(50, Math.round(r.totalWeightG || 200)))
                 }));
         } else if (tab === 'favorites') {
-            rows = state.recipes
+            const favSet = new Set((state.favoriteProductIds || []).map(Number));
+            const favProducts = state.products
+                .filter((p) => favSet.has(Number(p.id)) && (!q || p.name.toLowerCase().includes(q)))
+                .map((p) => ({
+                    itemType: 'PRODUCT',
+                    id: p.id,
+                    name: `★ ${p.name}`,
+                    meta: `${p.categoryName || ''} • ${p.caloriesPer100g} ккал/100 г`,
+                    defaultWeight: p.defaultServingG || 100
+                }));
+            const favRecipes = state.recipes
                 .filter((r) => r.isFavorite && (!q || r.name.toLowerCase().includes(q)))
                 .map((r) => ({
                     itemType: 'RECIPE',
@@ -676,6 +851,7 @@
                     meta: `${r.caloriesPer100g} ккал/100 г • ${r.totalWeightG} г`,
                     defaultWeight: Math.min(500, Math.max(50, Math.round(r.totalWeightG || 200)))
                 }));
+            rows = [...favProducts, ...favRecipes];
         } else if (tab === 'history') {
             rows = state.historyItems
                 .filter((h) => !q || h.itemName.toLowerCase().includes(q))
@@ -684,7 +860,8 @@
                     id: h.itemType === 'PRODUCT' ? h.productId : h.recipeId,
                     name: h.itemName,
                     meta: `Недавнее • ${h.weightGrams} г • ${h.calories} ккал`,
-                    defaultWeight: h.weightGrams || 150
+                    defaultWeight: h.weightGrams || 150,
+                    historyEntry: h
                 }))
                 .filter((r) => r.id != null);
         }
@@ -1923,6 +2100,36 @@
         });
 
         $('closePickerBtn').addEventListener('click', () => $('foodPickerModal').classList.add('hidden'));
+        $('closePickerDetailBtn').addEventListener('click', () => $('foodPickerModal').classList.add('hidden'));
+        $('pickerDetailBackBtn').addEventListener('click', showPickerBrowseView);
+        $('pickerWeightInput').addEventListener('input', updatePickerFoodDetailMacros);
+        $('detailPortionPresets').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-detail-preset]');
+            if (!btn) return;
+            $('pickerWeightInput').value = btn.getAttribute('data-detail-preset');
+            updatePickerFoodDetailMacros();
+        });
+        $('detailTargetMealSelect').addEventListener('change', () => {
+            state.picker.mealType = $('detailTargetMealSelect').value || 'BREAKFAST';
+        });
+        $('pickerDetailFavBtn').addEventListener('click', async () => {
+            const d = state.picker.selected;
+            if (!d || !d.id) return;
+            if (d.itemType === 'PRODUCT') {
+                toggleFavoriteProduct(d.id);
+                syncPickerDetailFavoriteIcon();
+                renderPickerItems();
+            } else if (d.itemType === 'RECIPE') {
+                try {
+                    await apiFetch(`/api/recipes/${d.id}/favorite`, { method: 'PATCH' });
+                    await refreshAllData();
+                    syncPickerDetailFavoriteIcon();
+                    renderPickerItems();
+                } catch (err) {
+                    showToast(err.message, true);
+                }
+            }
+        });
         $('foodPickerModal').addEventListener('click', (e) => {
             if (e.target === $('foodPickerModal')) $('foodPickerModal').classList.add('hidden');
         });
@@ -1931,7 +2138,6 @@
             if (!btn) return;
             state.picker.tab = btn.getAttribute('data-picker-tab');
             state.picker.selected = null;
-            $('pickerConfirmBox').classList.add('hidden');
             renderPickerItems();
         });
         let pickerSearchTimer = null;
@@ -2021,17 +2227,7 @@
                     return;
                 }
                 state.picker.tab = 'products';
-                state.picker.selected = {
-                    itemType: 'PRODUCT',
-                    id: prod.id,
-                    name: prod.name,
-                    meta: `${prod.categoryName || ''} • ${prod.caloriesPer100g} ккал/100 г`,
-                    defaultWeight: prod.defaultServingG || 100
-                };
-                $('pickerSelectedLabel').textContent = `Найден по штрихкоду: ${prod.name}`;
-                $('pickerWeightInput').value = prod.defaultServingG || 100;
-                $('pickerConfirmBox').classList.remove('hidden');
-                renderPickerItems();
+                openPickerFoodDetail(resolvePickerDetailModel('PRODUCT', prod.id, prod.defaultServingG || 100));
                 showToast(`Найден продукт: ${prod.name}`);
             } catch (err) {
                 showToast(err.message || 'Ошибка поиска по штрихкоду', true);
@@ -2050,18 +2246,7 @@
                 try {
                     const prod = await importExternalProduct(ext);
                     state.picker.externalRows = [];
-                    state.picker.selected = {
-                        itemType: 'PRODUCT',
-                        id: prod.id,
-                        name: prod.name,
-                        meta: `${prod.categoryName || ''} • ${prod.caloriesPer100g} ккал/100 г`,
-                        defaultWeight: prod.defaultServingG || 100
-                    };
-                    $('pickerSelectedLabel').textContent = `Импортировано и выбрано: ${prod.name}`;
-                    $('pickerWeightInput').value = prod.defaultServingG || 100;
-                    $('pickerConfirmBox').classList.remove('hidden');
-                    renderPickerItems();
-                    showToast(`Добавлено в справочник: ${prod.name}`);
+                    openPickerFoodDetail(resolvePickerDetailModel('PRODUCT', prod.id, prod.defaultServingG || 100, null, true));
                 } catch (err) {
                     offBtn.disabled = false;
                     showToast(err.message || 'Не удалось импортировать продукт', true);
@@ -2073,17 +2258,20 @@
             const rows = $('pickerItemsList')._currentRows || [];
             const picked = rows[Number(btn.getAttribute('data-pick-idx'))];
             if (!picked) return;
-            state.picker.selected = picked;
-            $('pickerSelectedLabel').textContent = `Выбрано: ${picked.name}`;
-            $('pickerWeightInput').value = picked.defaultWeight;
-            $('pickerConfirmBox').classList.remove('hidden');
-            renderPickerItems();
+            const detail = resolvePickerDetailModel(
+                picked.itemType,
+                picked.id,
+                picked.defaultWeight,
+                picked.historyEntry || null
+            );
+            openPickerFoodDetail(detail);
         });
         $('pickerConfirmBtn').addEventListener('click', async () => {
             const sel = state.picker.selected;
+            const targetMeal = $('detailTargetMealSelect').value || state.picker.mealType || 'BREAKFAST';
             const weightGrams = Number($('pickerWeightInput').value.replace(',', '.'));
             if (!sel || !Number.isFinite(weightGrams) || weightGrams < 1 || weightGrams > 5000) {
-                showToast('Выберите позицию и укажите массу от 1 до 5000 г', true);
+                showToast('Укажите массу порции от 1 до 5000 г', true);
                 return;
             }
             const now = new Date();
@@ -2095,7 +2283,7 @@
                     body: JSON.stringify({
                         dateIso: $('diaryDateInput').value || todayIso(),
                         timeHhMm: `${hh}:${mm}`,
-                        mealType: state.picker.mealType,
+                        mealType: targetMeal,
                         itemType: sel.itemType,
                         productId: sel.itemType === 'PRODUCT' ? sel.id : null,
                         recipeId: sel.itemType === 'RECIPE' ? sel.id : null,

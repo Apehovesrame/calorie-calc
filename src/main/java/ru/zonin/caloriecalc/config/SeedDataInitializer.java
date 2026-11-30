@@ -6,7 +6,7 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.zonin.caloriecalc.domain.entity.ActivityLogEntity;
 import ru.zonin.caloriecalc.domain.entity.BodyMeasurementEntity;
 import ru.zonin.caloriecalc.domain.entity.CategoryEntity;
@@ -36,8 +36,14 @@ import ru.zonin.caloriecalc.repository.UserRepository;
 import ru.zonin.caloriecalc.repository.WaterLogRepository;
 import ru.zonin.caloriecalc.service.NutritionCalculationService;
 
+import javax.sql.DataSource;
 import java.io.InputStream;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -63,6 +69,8 @@ public class SeedDataInitializer implements CommandLineRunner {
     private final DailyNoteRepository noteRepository;
     private final PasswordEncoder passwordEncoder;
     private final NutritionCalculationService nutritionService;
+    private final DataSource dataSource;
+    private final TransactionTemplate transactionTemplate;
 
     public SeedDataInitializer(
         UserRepository userRepository,
@@ -75,7 +83,9 @@ public class SeedDataInitializer implements CommandLineRunner {
         ActivityLogRepository activityRepository,
         DailyNoteRepository noteRepository,
         PasswordEncoder passwordEncoder,
-        NutritionCalculationService nutritionService
+        NutritionCalculationService nutritionService,
+        DataSource dataSource,
+        TransactionTemplate transactionTemplate
     ) {
         this.userRepository = userRepository;
         this.categoryRepository = categoryRepository;
@@ -88,15 +98,88 @@ public class SeedDataInitializer implements CommandLineRunner {
         this.noteRepository = noteRepository;
         this.passwordEncoder = passwordEncoder;
         this.nutritionService = nutritionService;
+        this.dataSource = dataSource;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
-    @Transactional
     public void run(String... args) {
-        if (userRepository.count() == 0) {
-            seedInitialDemoDataset();
+        ensurePostgresEnumConstraints();
+        transactionTemplate.executeWithoutResult(status -> {
+            if (userRepository.count() == 0) {
+                seedInitialDemoDataset();
+            }
+            syncBundledCatalogProducts();
+        });
+    }
+
+    /**
+     * Обновляет устаревшие CHECK-ограничения enum-столбцов в существующей БД PostgreSQL
+     * (например, добавляет 'QUICK' в diary_entries_item_type_check, т. к. Hibernate ddl-auto=update
+     * не пересоздаёт CHECK-ограничения при расширении enum).
+     */
+    private void ensurePostgresEnumConstraints() {
+        try (Connection conn = dataSource.getConnection()) {
+            String dbProduct = conn.getMetaData().getDatabaseProductName();
+            if (dbProduct == null || !dbProduct.toLowerCase(Locale.ROOT).contains("postgres")) {
+                return;
+            }
+            conn.setAutoCommit(true);
+            syncPgEnumConstraint(conn, "diary_entries", "item_type", "diary_entries_item_type_check",
+                List.of("PRODUCT", "RECIPE", "QUICK"));
+            syncPgEnumConstraint(conn, "diary_entries", "meal_type", "diary_entries_meal_type_check",
+                List.of("BREAKFAST", "LUNCH", "DINNER", "SNACK"));
+            syncPgEnumConstraint(conn, "activity_logs", "activity_type", "activity_logs_activity_type_check",
+                List.of("WALKING", "RUNNING", "GYM", "CYCLING", "SWIMMING", "OTHER"));
+            syncPgEnumConstraint(conn, "categories", "type", "categories_type_check",
+                List.of("PRODUCT", "RECIPE"));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Не удалось обновить CHECK-ограничения PostgreSQL", ex);
         }
-        syncBundledCatalogProducts();
+    }
+
+    private void syncPgEnumConstraint(
+        Connection conn,
+        String tableName,
+        String columnName,
+        String constraintName,
+        List<String> allowedValues
+    ) throws Exception {
+        try (PreparedStatement existsPs = conn.prepareStatement("SELECT to_regclass(?)")) {
+            existsPs.setString(1, tableName);
+            try (ResultSet existsRs = existsPs.executeQuery()) {
+                if (!existsRs.next() || existsRs.getObject(1) == null) {
+                    return;
+                }
+            }
+        }
+        List<String> oldConstraints = new ArrayList<>();
+        String findSql = """
+            SELECT c.conname
+            FROM pg_constraint c
+            JOIN pg_class t ON c.conrelid = t.oid
+            WHERE t.oid = to_regclass(?)
+              AND c.contype = 'c'
+              AND pg_get_constraintdef(c.oid) ILIKE ?
+            """;
+        try (PreparedStatement ps = conn.prepareStatement(findSql)) {
+            ps.setString(1, tableName);
+            ps.setString(2, "%" + columnName + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    oldConstraints.add(rs.getString(1));
+                }
+            }
+        }
+        try (Statement st = conn.createStatement()) {
+            for (String oldName : oldConstraints) {
+                st.execute("ALTER TABLE " + tableName + " DROP CONSTRAINT IF EXISTS \"" + oldName.replace("\"", "\"\"") + "\"");
+            }
+            st.execute("ALTER TABLE " + tableName + " DROP CONSTRAINT IF EXISTS " + constraintName);
+            String joined = String.join(", ", allowedValues.stream().map(v -> "'" + v + "'").toList());
+            st.execute("ALTER TABLE " + tableName + " ADD CONSTRAINT " + constraintName
+                + " CHECK (" + columnName + " IN (" + joined + "))");
+        }
     }
 
     private void seedInitialDemoDataset() {

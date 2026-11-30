@@ -928,66 +928,114 @@
         </div>
     </div>
 
-    <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ В ПРИЁМ ПИЩИ (Продукты / Рецепты / Избранное / История / Быстрые ккал) -->
+    <!-- МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ В ПРИЁМ ПИЩИ (Продукты / Рецепты / Избранное / История / Быстрые ккал / Детали продукта) -->
     <div id="foodPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pickerModalTitle">
         <div class="modal-card stack-sm">
-            <div class="card__head">
-                <h2 id="pickerModalTitle">Добавить в «Завтрак»</h2>
-                <button id="closePickerBtn" type="button" class="btn btn--outline btn--sm">✕</button>
-            </div>
-            <div class="nav-tabs" style="margin-bottom:4px" id="pickerTabBar">
-                <button type="button" class="nav-tab active" data-picker-tab="products">Продукты</button>
-                <button type="button" class="nav-tab" data-picker-tab="recipes">Рецепты</button>
-                <button type="button" class="nav-tab" data-picker-tab="favorites">Избранное</button>
-                <button type="button" class="nav-tab" data-picker-tab="history">История</button>
-                <button type="button" class="nav-tab" data-picker-tab="quick">Быстрые ккал</button>
-            </div>
-            <div id="pickerCatalogWrap" class="stack-sm">
-                <div class="barcode-lookup-row">
-                    <input id="pickerSearchInput" type="search" placeholder="Поиск блюда, продукта или штрихкода...">
-                    <button type="button" id="pickerExternalSearchBtn" class="btn btn--outline btn--sm" title="Найти бренды в онлайн-базе Open Food Facts">Онлайн</button>
-                    <button type="button" id="pickerBarcodeLookupBtn" class="btn btn--outline btn--sm" title="Найти продукт по штрихкоду (база + Open Food Facts)">Штрихкод</button>
+            <div id="pickerBrowseView" class="stack-sm">
+                <div class="card__head">
+                    <h2 id="pickerModalTitle">Добавить в «Завтрак»</h2>
+                    <button id="closePickerBtn" type="button" class="btn btn--outline btn--sm">✕</button>
                 </div>
-                <div id="pickerItemsList" class="picker-list"></div>
-                <div id="pickerConfirmBox" class="pill-box stack-xs hidden">
-                    <div id="pickerSelectedLabel" class="small"></div>
+                <div class="nav-tabs" style="margin-bottom:4px" id="pickerTabBar">
+                    <button type="button" class="nav-tab active" data-picker-tab="products">Продукты</button>
+                    <button type="button" class="nav-tab" data-picker-tab="recipes">Рецепты</button>
+                    <button type="button" class="nav-tab" data-picker-tab="favorites">Избранное</button>
+                    <button type="button" class="nav-tab" data-picker-tab="history">История</button>
+                    <button type="button" class="nav-tab" data-picker-tab="quick">Быстрые ккал</button>
+                </div>
+                <div id="pickerCatalogWrap" class="stack-sm">
+                    <div class="barcode-lookup-row">
+                        <input id="pickerSearchInput" type="search" placeholder="Поиск блюда, продукта или штрихкода...">
+                        <button type="button" id="pickerExternalSearchBtn" class="btn btn--outline btn--sm" title="Найти бренды в онлайн-базе Open Food Facts">Онлайн</button>
+                        <button type="button" id="pickerBarcodeLookupBtn" class="btn btn--outline btn--sm" title="Найти продукт по штрихкоду (база + Open Food Facts)">Штрихкод</button>
+                    </div>
+                    <div id="pickerItemsList" class="picker-list"></div>
+                </div>
+                <form id="pickerQuickCalForm" class="stack-sm hidden" novalidate>
+                    <div class="field">
+                        <label for="quickCalNameInput">Название (необязательно)</label>
+                        <input id="quickCalNameInput" type="text" placeholder="Обед в кафе">
+                    </div>
                     <div class="row-2">
-                        <input id="pickerWeightInput" type="number" min="1" max="5000" step="1" value="150" placeholder="Масса (г)">
-                        <button id="pickerConfirmBtn" type="button" class="btn btn--primary">Добавить в приём</button>
+                        <div class="field">
+                            <label for="quickCalInput">Калории (ккал) *</label>
+                            <input id="quickCalInput" type="number" min="1" max="5000" step="1" placeholder="550" required>
+                        </div>
+                        <div class="field">
+                            <label for="quickFiberInput">Клетчатка (г, опц.)</label>
+                            <input id="quickFiberInput" type="number" min="0" max="200" step="0.1" placeholder="0">
+                        </div>
                     </div>
+                    <div class="row-3">
+                        <div class="field">
+                            <label for="quickProtInput">Белки (г)</label>
+                            <input id="quickProtInput" type="number" min="0" max="500" step="0.1" placeholder="0">
+                        </div>
+                        <div class="field">
+                            <label for="quickFatInput">Жиры (г)</label>
+                            <input id="quickFatInput" type="number" min="0" max="500" step="0.1" placeholder="0">
+                        </div>
+                        <div class="field">
+                            <label for="quickCarbInput">Углеводы (г)</label>
+                            <input id="quickCarbInput" type="number" min="0" max="500" step="0.1" placeholder="0">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn--primary">Добавить быстрые калории</button>
+                </form>
+            </div>
+
+            <div id="pickerFoodDetailView" class="stack-sm hidden">
+                <div class="card__head" style="margin-bottom:2px;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button type="button" id="pickerDetailBackBtn" class="btn btn--outline btn--sm" aria-label="Назад к списку">‹</button>
+                        <h2 id="pickerDetailHeaderTitle" style="margin:0;">Продукт</h2>
+                    </div>
+                    <div class="meal-card__btns">
+                        <button type="button" id="pickerDetailFavBtn" class="fav-star-btn" title="В избранное">☆</button>
+                        <button type="button" id="closePickerDetailBtn" class="btn btn--outline btn--sm" aria-label="Закрыть">✕</button>
+                    </div>
+                </div>
+                <div class="food-detail-hero">
+                    <div>
+                        <h3 id="pickerDetailName" class="food-detail-title">—</h3>
+                        <div id="pickerDetailSubtitle" class="small muted"></div>
+                    </div>
+                    <div class="food-detail-kcal-block">
+                        <div class="small muted">Калорийность</div>
+                        <div id="pickerDetailCalories" class="food-detail-kcal">0 Ккал</div>
+                    </div>
+                    <div class="food-detail-macros-grid">
+                        <div class="food-detail-macro"><div class="small muted">Белки</div><strong id="pickerDetailProt">0 г</strong></div>
+                        <div class="food-detail-macro"><div class="small muted">Жиры</div><strong id="pickerDetailFat">0 г</strong></div>
+                        <div class="food-detail-macro"><div class="small muted">Углеводы</div><strong id="pickerDetailCarb">0 г</strong></div>
+                    </div>
+                </div>
+                <div class="food-detail-card stack-sm">
+                    <div class="food-detail-meal-row">
+                        <strong>Добавить в</strong>
+                        <select id="detailTargetMealSelect" class="food-detail-meal-select">
+                            <option value="BREAKFAST">Завтрак</option>
+                            <option value="LUNCH">Обед</option>
+                            <option value="DINNER">Ужин</option>
+                            <option value="SNACK">Перекус</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="pickerWeightInput">Размер порции</label>
+                        <div class="food-detail-portion-row">
+                            <input id="pickerWeightInput" type="number" min="1" max="5000" step="1" value="100" placeholder="100">
+                            <span class="food-detail-unit-pill">г</span>
+                        </div>
+                    </div>
+                    <div id="detailPortionPresets" class="food-detail-presets"></div>
+                    <button id="pickerConfirmBtn" type="button" class="btn btn--primary btn--full">Добавить</button>
+                </div>
+                <div class="stack-xs">
+                    <h3 style="margin:4px 0 0;">Детально</h3>
+                    <div id="pickerDetailBadgeRow"></div>
+                    <div id="pickerDetailBreakdown" class="food-detail-breakdown"></div>
                 </div>
             </div>
-            <form id="pickerQuickCalForm" class="stack-sm hidden" novalidate>
-                <div class="field">
-                    <label for="quickCalNameInput">Название (необязательно)</label>
-                    <input id="quickCalNameInput" type="text" placeholder="Обед в кафе">
-                </div>
-                <div class="row-2">
-                    <div class="field">
-                        <label for="quickCalInput">Калории (ккал) *</label>
-                        <input id="quickCalInput" type="number" min="1" max="5000" step="1" placeholder="550" required>
-                    </div>
-                    <div class="field">
-                        <label for="quickFiberInput">Клетчатка (г, опц.)</label>
-                        <input id="quickFiberInput" type="number" min="0" max="200" step="0.1" placeholder="0">
-                    </div>
-                </div>
-                <div class="row-3">
-                    <div class="field">
-                        <label for="quickProtInput">Белки (г)</label>
-                        <input id="quickProtInput" type="number" min="0" max="500" step="0.1" placeholder="0">
-                    </div>
-                    <div class="field">
-                        <label for="quickFatInput">Жиры (г)</label>
-                        <input id="quickFatInput" type="number" min="0" max="500" step="0.1" placeholder="0">
-                    </div>
-                    <div class="field">
-                        <label for="quickCarbInput">Углеводы (г)</label>
-                        <input id="quickCarbInput" type="number" min="0" max="500" step="0.1" placeholder="0">
-                    </div>
-                </div>
-                <button type="submit" class="btn btn--primary">Добавить быстрые калории</button>
-            </form>
         </div>
     </div>
 
