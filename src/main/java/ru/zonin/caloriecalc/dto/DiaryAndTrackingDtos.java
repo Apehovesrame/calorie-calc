@@ -241,6 +241,27 @@ public final class DiaryAndTrackingDtos {
         String noteText
     ) {}
 
+    @Schema(description = "Состояние таймера интервального голодания")
+    public record FastingStateDto(
+        String protocol,
+        int fastingHours,
+        int eatingHours,
+        boolean active,
+        Long startedAtEpochMs
+    ) {}
+
+    @Schema(description = "Обновление таймера интервального голодания")
+    public record UpdateFastingStateRequest(
+        @NotBlank @Size(max = 16)
+        String protocol,
+        @Min(1) @Max(23)
+        int fastingHours,
+        @Min(1) @Max(23)
+        int eatingHours,
+        boolean active,
+        Long startedAtEpochMs
+    ) {}
+
     @Schema(description = "Запись трекера воды")
     public record WaterLogDto(
         Long id,

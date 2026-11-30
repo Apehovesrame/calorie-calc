@@ -67,7 +67,39 @@ public final class CatalogDtos {
         double fiberPer100g,
         @Schema(description = "Стандартная порция в граммах", example = "150")
         @Min(1) @Max(2000)
-        int defaultServingG
+        int defaultServingG,
+        @Schema(description = "Штрихкод продукта (EAN-13/EAN-8/UPC)", example = "4607025390011")
+        @Size(max = 64)
+        String barcode
+    ) {
+        public ProductDto(
+            Long id, String name, Long categoryId, String categoryName,
+            double caloriesPer100g, double proteinPer100g, double fatPer100g,
+            double carbsPer100g, double fiberPer100g, int defaultServingG
+        ) {
+            this(id, name, categoryId, categoryName, caloriesPer100g, proteinPer100g, fatPer100g, carbsPer100g, fiberPer100g, defaultServingG, null);
+        }
+    }
+
+    @Schema(description = "Импорт продукта по штрихкоду (из Open Food Facts или сканера)")
+    public record ImportBarcodeProductRequest(
+        @NotBlank @Size(min = 4, max = 64)
+        String barcode,
+        @NotBlank @Size(min = 2, max = 120)
+        String name,
+        Long categoryId,
+        @DecimalMin("0.0") @DecimalMax("950.0")
+        double caloriesPer100g,
+        @DecimalMin("0.0") @DecimalMax("100.0")
+        double proteinPer100g,
+        @DecimalMin("0.0") @DecimalMax("100.0")
+        double fatPer100g,
+        @DecimalMin("0.0") @DecimalMax("100.0")
+        double carbsPer100g,
+        @DecimalMin("0.0") @DecimalMax("100.0")
+        double fiberPer100g,
+        @Min(1) @Max(2000)
+        Integer defaultServingG
     ) {}
 
     @Schema(description = "Ингредиент в составе рецепта")

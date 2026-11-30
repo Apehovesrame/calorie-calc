@@ -80,6 +80,44 @@ public class CatalogAndRecipeService {
         return toProductDto(findProduct(id));
     }
 
+    @Transactional(readOnly = true)
+    public CatalogDtos.ProductDto getProductByBarcode(String barcode) {
+        String clean = barcode == null ? "" : barcode.trim();
+        if (clean.isEmpty()) {
+            throw new BusinessValidationException("Укажите штрихкод продукта");
+        }
+        return productRepository.findFirstByBarcode(clean)
+            .map(this::toProductDto)
+            .orElseThrow(() -> new ResourceNotFoundException("Продукт со штрихкодом " + clean + " не найден в базе"));
+    }
+
+    @Transactional
+    public CatalogDtos.ProductDto importProductByBarcode(Long userId, CatalogDtos.ImportBarcodeProductRequest req) {
+        String cleanBarcode = req.barcode().trim();
+        var existing = productRepository.findFirstByBarcode(cleanBarcode);
+        if (existing.isPresent()) {
+            return toProductDto(existing.get());
+        }
+        CategoryEntity category = (req.categoryId() != null)
+            ? findCategory(req.categoryId(), CategoryType.PRODUCT)
+            : categoryRepository.findAllByTypeOrderByNameAsc(CategoryType.PRODUCT).stream().findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Категории продуктов не найдены"));
+
+        ProductEntity entity = new ProductEntity();
+        entity.setName(req.name().trim());
+        entity.setCategory(category);
+        entity.setCaloriesPer100g(nutritionService.round1(req.caloriesPer100g()));
+        entity.setProteinPer100g(nutritionService.round1(req.proteinPer100g()));
+        entity.setFatPer100g(nutritionService.round1(req.fatPer100g()));
+        entity.setCarbsPer100g(nutritionService.round1(req.carbsPer100g()));
+        entity.setFiberPer100g(nutritionService.round1(req.fiberPer100g()));
+        entity.setDefaultServingG(req.defaultServingG() != null ? req.defaultServingG() : 100);
+        entity.setBarcode(cleanBarcode);
+        entity.setVerified(false);
+        entity.setCreatedByUserId(userId);
+        return toProductDto(productRepository.save(entity));
+    }
+
     @Transactional
     public CatalogDtos.ProductDto createProduct(Long adminUserId, CatalogDtos.ProductDto dto) {
         CategoryEntity cat = findCategory(dto.categoryId(), CategoryType.PRODUCT);
@@ -227,6 +265,7 @@ public class CatalogAndRecipeService {
         entity.setCarbsPer100g(dto.carbsPer100g());
         entity.setFiberPer100g(dto.fiberPer100g());
         entity.setDefaultServingG(dto.defaultServingG());
+        entity.setBarcode(dto.barcode() != null && !dto.barcode().isBlank() ? dto.barcode().trim() : null);
     }
 
     public ProductEntity findProduct(Long productId) {
@@ -261,7 +300,8 @@ public class CatalogAndRecipeService {
             p.getFatPer100g(),
             p.getCarbsPer100g(),
             p.getFiberPer100g(),
-            p.getDefaultServingG()
+            p.getDefaultServingG(),
+            p.getBarcode()
         );
     }
 

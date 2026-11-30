@@ -266,6 +266,34 @@
                     </article>
                 </div>
 
+                <article id="diaryFastingCard" class="card">
+                    <div class="card__head">
+                        <h2>Интервальное голодание</h2>
+                        <span id="fastingStatusBadge" class="pill">Окно питания</span>
+                    </div>
+                    <div class="fasting-grid">
+                        <div class="calorie-ring-box fasting-ring-box">
+                            <svg class="calorie-ring" viewBox="0 0 120 120" aria-hidden="true">
+                                <circle class="ring-bg" cx="60" cy="60" r="50"></circle>
+                                <circle id="fastingRingArc" class="ring-fg" cx="60" cy="60" r="50" stroke-dasharray="314" stroke-dashoffset="314"></circle>
+                            </svg>
+                            <div class="ring-center">
+                                <strong id="fastingElapsedLabel" style="font-size:1.12rem;">00:00:00</strong>
+                                <span id="fastingSubLabel">0% из 16 ч</span>
+                            </div>
+                        </div>
+                        <div class="stack-sm">
+                            <div class="fasting-protocols" id="fastingProtocolsBar" role="group" aria-label="Протокол голодания">
+                                <button type="button" class="mood-chip active" data-fast-proto="16:8" data-fast-h="16" data-eat-h="8">16:8</button>
+                                <button type="button" class="mood-chip" data-fast-proto="14:10" data-fast-h="14" data-eat-h="10">14:10</button>
+                                <button type="button" class="mood-chip" data-fast-proto="20:4" data-fast-h="20" data-eat-h="4">20:4</button>
+                            </div>
+                            <div id="fastingWindowEndText" class="small muted">Нажмите кнопку ниже, чтобы начать интервал голодания.</div>
+                            <button type="button" id="toggleFastingBtn" class="btn btn--primary">Начать голодание</button>
+                        </div>
+                    </div>
+                </article>
+
                 <article id="diaryWeightQuickCard" class="card">
                     <div class="card__head">
                         <div>
@@ -369,7 +397,9 @@
                     <article class="card">
                         <div class="card__head">
                             <h2>Справочник продуктов</h2>
-                            <input id="productSearchInput" type="search" class="input-compact" placeholder="Поиск продукта...">
+                            <div class="meal-head-actions">
+                                <input id="productSearchInput" type="search" class="input-compact" placeholder="Название или штрихкод...">
+                            </div>
                         </div>
                         <div class="row-wrap mt-xs" id="productCategoryFilterWrap">
                             <select id="productCategoryFilter"></select>
@@ -868,7 +898,10 @@
                 <button type="button" class="nav-tab" data-picker-tab="quick">Быстрые ккал</button>
             </div>
             <div id="pickerCatalogWrap" class="stack-sm">
-                <input id="pickerSearchInput" type="search" placeholder="Поиск блюда или продукта...">
+                <div class="barcode-lookup-row">
+                    <input id="pickerSearchInput" type="search" placeholder="Поиск блюда, продукта или штрихкод (EAN)...">
+                    <button type="button" id="pickerBarcodeLookupBtn" class="btn btn--outline btn--sm" title="Найти продукт по штрихкоду (база + Open Food Facts)">Штрихкод</button>
+                </div>
                 <div id="pickerItemsList" class="picker-list"></div>
                 <div id="pickerConfirmBox" class="pill-box stack-xs hidden">
                     <div id="pickerSelectedLabel" class="small"></div>

@@ -6,6 +6,7 @@ import ru.zonin.caloriecalc.domain.entity.ActivityLogEntity;
 import ru.zonin.caloriecalc.domain.entity.BodyMeasurementEntity;
 import ru.zonin.caloriecalc.domain.entity.DailyNoteEntity;
 import ru.zonin.caloriecalc.domain.entity.DiaryEntryEntity;
+import ru.zonin.caloriecalc.domain.entity.FastingSessionEntity;
 import ru.zonin.caloriecalc.domain.entity.ProductEntity;
 import ru.zonin.caloriecalc.domain.entity.RecipeEntity;
 import ru.zonin.caloriecalc.domain.entity.UserEntity;
@@ -21,6 +22,7 @@ import ru.zonin.caloriecalc.repository.ActivityLogRepository;
 import ru.zonin.caloriecalc.repository.BodyMeasurementRepository;
 import ru.zonin.caloriecalc.repository.DailyNoteRepository;
 import ru.zonin.caloriecalc.repository.DiaryEntryRepository;
+import ru.zonin.caloriecalc.repository.FastingSessionRepository;
 import ru.zonin.caloriecalc.repository.WaterLogRepository;
 
 import java.time.LocalDate;
@@ -48,6 +50,7 @@ public class DiaryAndTrackingService {
     private final BodyMeasurementRepository measurementRepository;
     private final ActivityLogRepository activityRepository;
     private final DailyNoteRepository noteRepository;
+    private final FastingSessionRepository fastingRepository;
     private final AuthAndProfileService authAndProfileService;
     private final CatalogAndRecipeService catalogService;
     private final NutritionCalculationService nutritionService;
@@ -58,6 +61,7 @@ public class DiaryAndTrackingService {
         BodyMeasurementRepository measurementRepository,
         ActivityLogRepository activityRepository,
         DailyNoteRepository noteRepository,
+        FastingSessionRepository fastingRepository,
         AuthAndProfileService authAndProfileService,
         CatalogAndRecipeService catalogService,
         NutritionCalculationService nutritionService
@@ -67,6 +71,7 @@ public class DiaryAndTrackingService {
         this.measurementRepository = measurementRepository;
         this.activityRepository = activityRepository;
         this.noteRepository = noteRepository;
+        this.fastingRepository = fastingRepository;
         this.authAndProfileService = authAndProfileService;
         this.catalogService = catalogService;
         this.nutritionService = nutritionService;
@@ -602,6 +607,44 @@ public class DiaryAndTrackingService {
         DailyNoteEntity saved = noteRepository.save(note);
         return new DiaryAndTrackingDtos.DailyNoteDto(
             saved.getId(), saved.getDateIso(), saved.getSleepHours(), saved.getEnergyLevel(), saved.getMood(), saved.getNoteText()
+        );
+    }
+
+    // --- Интервальное голодание ---
+
+    @Transactional(readOnly = true)
+    public DiaryAndTrackingDtos.FastingStateDto getFastingState(Long userId) {
+        return fastingRepository.findByUserId(userId)
+            .map(f -> new DiaryAndTrackingDtos.FastingStateDto(
+                f.getProtocol(), f.getFastingHours(), f.getEatingHours(), f.isActive(), f.getStartedAtEpochMs()
+            ))
+            .orElseGet(() -> new DiaryAndTrackingDtos.FastingStateDto("16:8", 16, 8, false, null));
+    }
+
+    @Transactional
+    public DiaryAndTrackingDtos.FastingStateDto updateFastingState(
+        Long userId,
+        DiaryAndTrackingDtos.UpdateFastingStateRequest req
+    ) {
+        UserEntity user = authAndProfileService.findUser(userId);
+        FastingSessionEntity entity = fastingRepository.findByUserId(userId)
+            .orElseGet(() -> {
+                FastingSessionEntity created = new FastingSessionEntity();
+                created.setUser(user);
+                return created;
+            });
+        entity.setProtocol(req.protocol().trim());
+        entity.setFastingHours(req.fastingHours());
+        entity.setEatingHours(req.eatingHours());
+        entity.setActive(req.active());
+        entity.setStartedAtEpochMs(
+            req.active()
+                ? (req.startedAtEpochMs() != null ? req.startedAtEpochMs() : System.currentTimeMillis())
+                : null
+        );
+        FastingSessionEntity saved = fastingRepository.save(entity);
+        return new DiaryAndTrackingDtos.FastingStateDto(
+            saved.getProtocol(), saved.getFastingHours(), saved.getEatingHours(), saved.isActive(), saved.getStartedAtEpochMs()
         );
     }
 

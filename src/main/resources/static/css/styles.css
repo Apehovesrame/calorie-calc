@@ -1321,6 +1321,32 @@ input:focus, select:focus, textarea:focus {
     font-weight: 600;
 }
 
+.fasting-grid {
+    display: grid;
+    grid-template-columns: 164px minmax(0, 1fr);
+    gap: 16px;
+    align-items: center;
+}
+
+.fasting-protocols {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.barcode-lookup-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+}
+
+@media (max-width: 540px) {
+    .fasting-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 .progress--fiber {
     background: #10b981;
 }

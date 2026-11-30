@@ -505,5 +505,30 @@ class CalorieApiIntegrationTest {
         mockMvc.perform(delete("/api/diary/{id}", quickId)
                 .header("Authorization", "Bearer " + userToken))
             .andExpect(status().isNoContent());
+
+        // 6. Штрихкод продукта (поиск сидированного и импорт нового) + таймер голодания
+        mockMvc.perform(get("/api/products/barcode/4607025390011")
+                .header("Authorization", "Bearer " + userToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value("Овсяные хлопья Геркулес"));
+
+        mockMvc.perform(post("/api/products/import-barcode")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"barcode":"4600000099999","name":"Батончик протеиновый тест","caloriesPer100g":360,"proteinPer100g":30,"fatPer100g":12,"carbsPer100g":32,"fiberPer100g":5,"defaultServingG":60}
+                    """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.barcode").value("4600000099999"));
+
+        mockMvc.perform(put("/api/tracking/fasting")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"protocol":"16:8","fastingHours":16,"eatingHours":8,"active":true,"startedAtEpochMs":1700000000000}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(true))
+            .andExpect(jsonPath("$.protocol").value("16:8"));
     }
 }

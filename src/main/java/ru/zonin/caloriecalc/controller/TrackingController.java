@@ -146,4 +146,21 @@ public class TrackingController {
     ) {
         return ResponseEntity.ok(trackingService.upsertDailyNote(principal.userId(), request));
     }
+
+    @GetMapping("/fasting")
+    @Operation(summary = "Получить текущее состояние таймера интервального голодания")
+    public ResponseEntity<DiaryAndTrackingDtos.FastingStateDto> getFastingState(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        return ResponseEntity.ok(trackingService.getFastingState(principal.userId()));
+    }
+
+    @PutMapping("/fasting")
+    @Operation(summary = "Запустить, остановить или изменить протокол интервального голодания")
+    public ResponseEntity<DiaryAndTrackingDtos.FastingStateDto> updateFastingState(
+        @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+        @Valid @RequestBody DiaryAndTrackingDtos.UpdateFastingStateRequest request
+    ) {
+        return ResponseEntity.ok(trackingService.updateFastingState(principal.userId(), request));
+    }
 }

@@ -8,7 +8,8 @@ import jakarta.persistence.*;
 @Entity
 @Table(name = "products", indexes = {
     @Index(name = "idx_products_name", columnList = "name"),
-    @Index(name = "idx_products_category", columnList = "category_id")
+    @Index(name = "idx_products_category", columnList = "category_id"),
+    @Index(name = "idx_products_barcode", columnList = "barcode")
 })
 public class ProductEntity {
 
@@ -40,6 +41,9 @@ public class ProductEntity {
 
     @Column(name = "default_serving_g", nullable = false)
     private int defaultServingG = 100;
+
+    @Column(name = "barcode", length = 64)
+    private String barcode;
 
     @Column(name = "is_verified", nullable = false)
     private boolean verified = true;
@@ -76,6 +80,9 @@ public class ProductEntity {
 
     public int getDefaultServingG() { return defaultServingG; }
     public void setDefaultServingG(int defaultServingG) { this.defaultServingG = defaultServingG; }
+
+    public String getBarcode() { return barcode; }
+    public void setBarcode(String barcode) { this.barcode = barcode; }
 
     public boolean isVerified() { return verified; }
     public void setVerified(boolean verified) { this.verified = verified; }

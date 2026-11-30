@@ -153,22 +153,22 @@ public class SeedDataInitializer implements CommandLineRunner {
         CategoryEntity recMain = categoryRepository.save(new CategoryEntity("Основные блюда", CategoryType.RECIPE, "main"));
         CategoryEntity recSalad = categoryRepository.save(new CategoryEntity("Салаты", CategoryType.RECIPE, "salad"));
 
-        // Продукты
-        ProductEntity oats = saveProduct("Овсяные хлопья Геркулес", catGrains, 352, 12.3, 6.2, 61.8, 8.0, 60, adminUser.getId());
-        ProductEntity rice = saveProduct("Рис варёный", catGrains, 116, 2.8, 0.4, 24.6, 0.4, 200, adminUser.getId());
-        ProductEntity buckwheat = saveProduct("Гречневая крупа (сухая)", catGrains, 313, 12.6, 3.3, 62.1, 11.3, 80, adminUser.getId());
-        ProductEntity chicken = saveProduct("Куриное филе (грудка)", catMeat, 113, 23.6, 1.9, 0.4, 0.0, 150, adminUser.getId());
-        ProductEntity turkey = saveProduct("Филе индейки", catMeat, 115, 24.0, 1.5, 0.2, 0.0, 150, adminUser.getId());
-        ProductEntity salmon = saveProduct("Лосось свежий", catFish, 208, 20.4, 13.4, 0.0, 0.0, 150, adminUser.getId());
-        ProductEntity tuna = saveProduct("Тунец в собственном соку", catFish, 96, 21.0, 1.0, 0.0, 0.0, 120, adminUser.getId());
-        ProductEntity egg = saveProduct("Яйцо куриное", catDairy, 147, 12.6, 9.9, 0.8, 0.0, 100, adminUser.getId());
-        ProductEntity milk = saveProduct("Молоко 2.5%", catDairy, 52, 2.9, 2.5, 4.7, 0.0, 200, adminUser.getId());
-        ProductEntity cottageCheese = saveProduct("Творог 5%", catDairy, 121, 17.2, 5.0, 1.8, 0.0, 180, adminUser.getId());
-        ProductEntity broccoli = saveProduct("Брокколи", catVeggies, 34, 2.8, 0.4, 6.6, 2.6, 150, adminUser.getId());
-        ProductEntity tomato = saveProduct("Помидоры свежие", catVeggies, 20, 0.9, 0.2, 3.9, 1.2, 150, adminUser.getId());
-        ProductEntity banana = saveProduct("Банан", catFruits, 89, 1.1, 0.3, 22.8, 2.6, 120, adminUser.getId());
-        ProductEntity blueberry = saveProduct("Черника / голубика", catFruits, 57, 0.7, 0.3, 12.1, 2.4, 80, adminUser.getId());
-        ProductEntity oliveOil = saveProduct("Масло оливковое Extra Virgin", catOils, 884, 0.0, 100.0, 0.0, 0.0, 10, adminUser.getId());
+        // Продукты (часть позиций со штрихкодами EAN-13 для мгновенного поиска сканером)
+        ProductEntity oats = saveProduct("Овсяные хлопья Геркулес", catGrains, 352, 12.3, 6.2, 61.8, 8.0, 60, adminUser.getId(), "4607025390011");
+        ProductEntity rice = saveProduct("Рис варёный", catGrains, 116, 2.8, 0.4, 24.6, 0.4, 200, adminUser.getId(), null);
+        ProductEntity buckwheat = saveProduct("Гречневая крупа (сухая)", catGrains, 313, 12.6, 3.3, 62.1, 11.3, 80, adminUser.getId(), null);
+        ProductEntity chicken = saveProduct("Куриное филе (грудка)", catMeat, 113, 23.6, 1.9, 0.4, 0.0, 150, adminUser.getId(), null);
+        ProductEntity turkey = saveProduct("Филе индейки", catMeat, 115, 24.0, 1.5, 0.2, 0.0, 150, adminUser.getId(), null);
+        ProductEntity salmon = saveProduct("Лосось свежий", catFish, 208, 20.4, 13.4, 0.0, 0.0, 150, adminUser.getId(), null);
+        ProductEntity tuna = saveProduct("Тунец в собственном соку", catFish, 96, 21.0, 1.0, 0.0, 0.0, 120, adminUser.getId(), null);
+        ProductEntity egg = saveProduct("Яйцо куриное", catDairy, 147, 12.6, 9.9, 0.8, 0.0, 100, adminUser.getId(), null);
+        ProductEntity milk = saveProduct("Молоко 2.5%", catDairy, 52, 2.9, 2.5, 4.7, 0.0, 200, adminUser.getId(), "4607025390028");
+        ProductEntity cottageCheese = saveProduct("Творог 5%", catDairy, 121, 17.2, 5.0, 1.8, 0.0, 180, adminUser.getId(), null);
+        ProductEntity broccoli = saveProduct("Брокколи", catVeggies, 34, 2.8, 0.4, 6.6, 2.6, 150, adminUser.getId(), null);
+        ProductEntity tomato = saveProduct("Помидоры свежие", catVeggies, 20, 0.9, 0.2, 3.9, 1.2, 150, adminUser.getId(), null);
+        ProductEntity banana = saveProduct("Банан", catFruits, 89, 1.1, 0.3, 22.8, 2.6, 120, adminUser.getId(), "4607025390035");
+        ProductEntity blueberry = saveProduct("Черника / голубика", catFruits, 57, 0.7, 0.3, 12.1, 2.4, 80, adminUser.getId(), null);
+        ProductEntity oliveOil = saveProduct("Масло оливковое Extra Virgin", catOils, 884, 0.0, 100.0, 0.0, 0.0, 10, adminUser.getId(), null);
 
         // Рецепты
         RecipeEntity oatmeal = saveRecipe(
@@ -238,7 +238,7 @@ public class SeedDataInitializer implements CommandLineRunner {
     }
 
     private ProductEntity saveProduct(
-        String name, CategoryEntity category, double cal, double prot, double fat, double carbs, double fiber, int serving, Long adminId
+        String name, CategoryEntity category, double cal, double prot, double fat, double carbs, double fiber, int serving, Long adminId, String barcode
     ) {
         ProductEntity p = new ProductEntity();
         p.setName(name);
@@ -249,6 +249,7 @@ public class SeedDataInitializer implements CommandLineRunner {
         p.setCarbsPer100g(carbs);
         p.setFiberPer100g(fiber);
         p.setDefaultServingG(serving);
+        p.setBarcode(barcode);
         p.setVerified(true);
         p.setCreatedByUserId(adminId);
         return productRepository.save(p);

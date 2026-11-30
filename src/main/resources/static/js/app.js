@@ -54,6 +54,7 @@
                 showWater: true,
                 showActivityTracker: true,
                 showDailyNote: true,
+                showFastingTracker: true,
                 showWeightQuick: true,
                 visibleMeals: ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']
             };
@@ -68,6 +69,7 @@
                     showWater: raw.showWater !== false,
                     showActivityTracker: raw.showActivityTracker !== false,
                     showDailyNote: raw.showDailyNote !== false,
+                    showFastingTracker: raw.showFastingTracker !== false,
                     showWeightQuick: raw.showWeightQuick !== false,
                     visibleMeals: meals
                 };
@@ -75,6 +77,7 @@
                 return defaults;
             }
         })(),
+        fasting: { protocol: '16:8', fastingHours: 16, eatingHours: 8, active: false, startedAtEpochMs: null },
         diarySettingsPage: 'MAIN',
         firedNotifKeys: new Set()
     };
@@ -234,13 +237,14 @@
     }
 
     async function refreshAllData() {
-        const [profile, categories, products, recipes, measurements, notifications] = await Promise.all([
+        const [profile, categories, products, recipes, measurements, notifications, fasting] = await Promise.all([
             apiFetch('/api/profile/me'),
             apiFetch('/api/categories'),
             apiFetch('/api/products'),
             apiFetch('/api/recipes'),
             apiFetch('/api/tracking/measurements'),
-            apiFetch('/api/notifications/preferences').catch(() => null)
+            apiFetch('/api/notifications/preferences').catch(() => null),
+            apiFetch('/api/tracking/fasting').catch(() => null)
         ]);
         state.user = profile;
         state.categories = categories;
@@ -248,12 +252,14 @@
         state.recipes = recipes;
         state.measurements = measurements;
         state.notifications = notifications;
+        if (fasting) state.fasting = fasting;
 
         $('userNameBadge').textContent = profile.fullName;
         $('userRoleBadge').textContent = profile.role;
         $('adminNavTab').classList.toggle('hidden', profile.role !== 'ADMIN');
 
         await Promise.all([refreshDayLogs(), refreshBmi(), refreshRecentHistory()]);
+        renderFastingCard();
         renderCatalogSelectors();
         renderProductsTable();
         renderRecipes();
@@ -576,12 +582,12 @@
         let rows = [];
         if (tab === 'products') {
             rows = state.products
-                .filter((p) => !q || p.name.toLowerCase().includes(q))
+                .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.toLowerCase().includes(q)))
                 .map((p) => ({
                     itemType: 'PRODUCT',
                     id: p.id,
                     name: p.name,
-                    meta: `${p.categoryName || ''} • ${p.caloriesPer100g} ккал/100 г`,
+                    meta: `${p.categoryName || ''} • ${p.caloriesPer100g} ккал/100 г${p.barcode ? ` • штрихкод ${p.barcode}` : ''}`,
                     defaultWeight: p.defaultServingG || 100
                 }));
         } else if (tab === 'recipes') {
@@ -831,7 +837,67 @@
         $('diaryNoteCard').classList.toggle('hidden', !s.showDailyNote);
         $('diaryTrackersGrid').classList.toggle('hidden', !s.showActivityTracker && !s.showDailyNote);
         $('diaryTrackersGrid').style.gridTemplateColumns = (s.showActivityTracker && s.showDailyNote) ? '' : '1fr';
+        $('diaryFastingCard').classList.toggle('hidden', !s.showFastingTracker);
         $('diaryWeightQuickCard').classList.toggle('hidden', !s.showWeightQuick);
+    }
+
+    function formatDurationHms(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+        const s = String(totalSec % 60).padStart(2, '0');
+        return `${h}:${m}:${s}`;
+    }
+
+    function renderFastingCard() {
+        const f = state.fasting || { protocol: '16:8', fastingHours: 16, eatingHours: 8, active: false, startedAtEpochMs: null };
+        document.querySelectorAll('#fastingProtocolsBar [data-fast-proto]').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-fast-proto') === f.protocol);
+        });
+        const badge = $('fastingStatusBadge');
+        const arc = $('fastingRingArc');
+        const elapsedEl = $('fastingElapsedLabel');
+        const subEl = $('fastingSubLabel');
+        const windowEndEl = $('fastingWindowEndText');
+        const btn = $('toggleFastingBtn');
+        const circ = 314;
+
+        if (!f.active || !f.startedAtEpochMs) {
+            badge.textContent = 'Не запущен';
+            elapsedEl.textContent = `00:00:00`;
+            subEl.textContent = `${f.protocol} • ${f.fastingHours} ч`;
+            arc.style.strokeDashoffset = String(circ);
+            windowEndEl.textContent = `Протокол ${f.protocol}: ${f.fastingHours} ч голодания и ${f.eatingHours} ч пищевого окна.`;
+            btn.textContent = 'Начать голодание';
+            return;
+        }
+
+        const nowMs = Date.now();
+        const totalFastMs = f.fastingHours * 3600 * 1000;
+        const cycleEndMs = f.startedAtEpochMs + totalFastMs;
+        const elapsedMs = Math.max(0, nowMs - f.startedAtEpochMs);
+        const remainingMs = Math.max(0, cycleEndMs - nowMs);
+        const pct = Math.min(100, Math.round((elapsedMs / Math.max(1, totalFastMs)) * 100));
+        const endDate = new Date(cycleEndMs);
+        const endTimeStr = `${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}`;
+        const endDayLabel = localIsoFromDate(endDate) === todayIso() ? 'сегодня' : formatPrettyDiaryDate(localIsoFromDate(endDate));
+
+        if (remainingMs > 0) {
+            badge.textContent = 'Идёт голодание';
+            elapsedEl.textContent = formatDurationHms(elapsedMs);
+            subEl.textContent = `${pct}% • ост. ${formatDurationHms(remainingMs)}`;
+            windowEndEl.textContent = `Начало пищевого окна (${f.protocol}): ${endDayLabel} в ${endTimeStr}`;
+        } else {
+            const eatEndMs = cycleEndMs + f.eatingHours * 3600 * 1000;
+            const eatEndDt = new Date(eatEndMs);
+            const eatEndTime = `${String(eatEndDt.getHours()).padStart(2, '0')}:${String(eatEndDt.getMinutes()).padStart(2, '0')}`;
+            badge.textContent = 'Пищевое окно открыто';
+            elapsedEl.textContent = formatDurationHms(elapsedMs);
+            subEl.textContent = 'Цель достигнута ✓';
+            windowEndEl.textContent = `Окончание пищевого окна (${f.eatingHours} ч): в ${eatEndTime}`;
+        }
+        arc.style.strokeDashoffset = String(circ * (1 - pct / 100));
+        btn.textContent = 'Завершить голодание';
     }
 
     function switchAppTab(tabName) {
@@ -952,6 +1018,13 @@
                         <div class="small muted">Сон, энергия, настроение и комментарий к дню</div>
                     </div>
                     <input type="checkbox" data-toggle-setting="showDailyNote" ${s.showDailyNote ? 'checked' : ''}>
+                </label>
+                <label class="settings-toggle-row">
+                    <div>
+                        <div><strong>Интервальное голодание</strong></div>
+                        <div class="small muted">Таймер 16:8 / 14:10 / 20:4 и окончание пищевого окна</div>
+                    </div>
+                    <input type="checkbox" data-toggle-setting="showFastingTracker" ${s.showFastingTracker ? 'checked' : ''}>
                 </label>
                 <label class="settings-toggle-row">
                     <div>
@@ -1076,13 +1149,16 @@
         const favSet = new Set((state.favoriteProductIds || []).map(Number));
         const filtered = state.products.filter((p) =>
             (!catId || String(p.categoryId) === catId) &&
-            (!query || p.name.toLowerCase().includes(query))
+            (!query || p.name.toLowerCase().includes(query) || (p.barcode && p.barcode.toLowerCase().includes(query)))
         );
         $('productsTableBody').innerHTML = filtered.map((p) => {
             const isFav = favSet.has(Number(p.id));
             return `
             <tr>
-                <td><strong>${escapeHtml(p.name)}</strong></td>
+                <td>
+                    <strong>${escapeHtml(p.name)}</strong>
+                    ${p.barcode ? `<div class="small muted">Штрихкод: ${escapeHtml(p.barcode)}</div>` : ''}
+                </td>
                 <td>${escapeHtml(p.categoryName || '')}</td>
                 <td>100 г</td>
                 <td>${p.caloriesPer100g}</td>
@@ -1743,6 +1819,77 @@
             renderPickerItems();
         });
         $('pickerSearchInput').addEventListener('input', renderPickerItems);
+        $('pickerBarcodeLookupBtn').addEventListener('click', async () => {
+            const rawCode = ($('pickerSearchInput').value || '').trim() || prompt('Введите штрихкод (EAN-13 / UPC), напр. 4607025390011:', '') || '';
+            const cleanCode = rawCode.replace(/\s+/g, '');
+            if (cleanCode.length < 4) {
+                showToast('Укажите корректный штрихкод (от 4 цифр)', true);
+                return;
+            }
+            $('pickerSearchInput').value = cleanCode;
+            const btn = $('pickerBarcodeLookupBtn');
+            btn.disabled = true;
+            btn.textContent = '...';
+            try {
+                let prod = null;
+                try {
+                    prod = await apiFetch(`/api/products/barcode/${encodeURIComponent(cleanCode)}`);
+                } catch (_) {
+                    // Fallback: запрос к бесплатному Open Food Facts API
+                    const offRes = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(cleanCode)}.json?fields=code,status,product`);
+                    if (offRes.ok) {
+                        const offJson = await offRes.json();
+                        if (offJson && offJson.status === 1 && offJson.product) {
+                            const pr = offJson.product;
+                            const nutr = pr.nutriments || {};
+                            const name = (pr.product_name_ru || pr.product_name || pr.brands || `Продукт ${cleanCode}`).slice(0, 115);
+                            const kcal = Number(nutr['energy-kcal_100g'] ?? (nutr['energy-kj_100g'] ? nutr['energy-kj_100g'] / 4.184 : 0)) || 0;
+                            const prot = Number(nutr.proteins_100g ?? 0) || 0;
+                            const fat = Number(nutr.fat_100g ?? 0) || 0;
+                            const carb = Number(nutr.carbohydrates_100g ?? 0) || 0;
+                            const fib = Number(nutr.fiber_100g ?? 0) || 0;
+                            prod = await apiFetch('/api/products/import-barcode', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    barcode: cleanCode,
+                                    name,
+                                    caloriesPer100g: Math.max(0, Math.min(950, kcal)),
+                                    proteinPer100g: Math.max(0, Math.min(100, prot)),
+                                    fatPer100g: Math.max(0, Math.min(100, fat)),
+                                    carbsPer100g: Math.max(0, Math.min(100, carb)),
+                                    fiberPer100g: Math.max(0, Math.min(100, fib)),
+                                    defaultServingG: 100
+                                })
+                            });
+                            state.products.unshift(prod);
+                            renderProductsTable();
+                        }
+                    }
+                }
+                if (!prod) {
+                    showToast(`Продукт со штрихкодом ${cleanCode} не найден в локальной БД и Open Food Facts`, true);
+                    return;
+                }
+                state.picker.tab = 'products';
+                state.picker.selected = {
+                    itemType: 'PRODUCT',
+                    id: prod.id,
+                    name: prod.name,
+                    meta: `${prod.categoryName || ''} • ${prod.caloriesPer100g} ккал/100 г`,
+                    defaultWeight: prod.defaultServingG || 100
+                };
+                $('pickerSelectedLabel').textContent = `Найден по штрихкоду: ${prod.name}`;
+                $('pickerWeightInput').value = prod.defaultServingG || 100;
+                $('pickerConfirmBox').classList.remove('hidden');
+                renderPickerItems();
+                showToast(`Найден продукт: ${prod.name}`);
+            } catch (err) {
+                showToast(err.message || 'Ошибка поиска по штрихкоду', true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Штрихкод';
+            }
+        });
         $('pickerItemsList').addEventListener('click', (e) => {
             const btn = e.target.closest('[data-pick-idx]');
             if (!btn) return;
@@ -1854,6 +2001,47 @@
                 await apiFetch(`/api/tracking/activities/${btn.getAttribute('data-del-act')}`, { method: 'DELETE' });
                 await refreshDayLogs();
                 showToast('Запись активности удалена');
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('fastingProtocolsBar').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-fast-proto]');
+            if (!btn) return;
+            const protocol = btn.getAttribute('data-fast-proto');
+            const fastingHours = Number(btn.getAttribute('data-fast-h')) || 16;
+            const eatingHours = Number(btn.getAttribute('data-eat-h')) || 8;
+            const prev = state.fasting || {};
+            try {
+                state.fasting = await apiFetch('/api/tracking/fasting', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        protocol,
+                        fastingHours,
+                        eatingHours,
+                        active: !!prev.active,
+                        startedAtEpochMs: prev.startedAtEpochMs || null
+                    })
+                });
+                renderFastingCard();
+            } catch (err) { showToast(err.message, true); }
+        });
+
+        $('toggleFastingBtn').addEventListener('click', async () => {
+            const f = state.fasting || { protocol: '16:8', fastingHours: 16, eatingHours: 8, active: false, startedAtEpochMs: null };
+            const nextActive = !f.active;
+            try {
+                state.fasting = await apiFetch('/api/tracking/fasting', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        protocol: f.protocol,
+                        fastingHours: f.fastingHours,
+                        eatingHours: f.eatingHours,
+                        active: nextActive,
+                        startedAtEpochMs: nextActive ? Date.now() : null
+                    })
+                });
+                renderFastingCard();
+                showToast(nextActive ? `Интервальное голодание ${f.protocol} запущено` : 'Интервал голодания завершён');
             } catch (err) { showToast(err.message, true); }
         });
 
@@ -2349,6 +2537,11 @@
         applyThemeMode(localStorage.getItem('caloriecalc_theme_mode') || localStorage.getItem('caloriecalc_theme') || 'system');
         bindEvents();
         startWebNotificationTicker();
+        setInterval(() => {
+            if (state.token && state.fasting && state.fasting.active) {
+                renderFastingCard();
+            }
+        }, 1000);
         if (state.token) {
             try {
                 state.user = await apiFetch('/api/profile/me');
