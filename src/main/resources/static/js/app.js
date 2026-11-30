@@ -25,7 +25,7 @@
         builderKbjuMode: 'total',
         favoriteProductIds: JSON.parse(localStorage.getItem('caloriecalc_fav_products') || '[]'),
         recentProductIds: JSON.parse(localStorage.getItem('caloriecalc_recent_products') || '[]'),
-        expandedMeals: { BREAKFAST: true, LUNCH: true, DINNER: true, SNACK: true },
+        activeMealDetail: null,
         picker: {
             mealType: 'BREAKFAST',
             tab: 'products',
@@ -35,7 +35,16 @@
             tab: 'recent',
             selected: null
         },
-        copyModalMealType: null,
+        copyModal: {
+            mode: 'COPY',
+            sourceMeal: 'BREAKFAST',
+            entryId: null,
+            itemName: '',
+            sourceDateIso: '',
+            year: new Date().getFullYear(),
+            month: new Date().getMonth(),
+            selectedDates: new Set()
+        },
         selectedMood: '',
         diarySettings: (() => {
             const defaults = {
@@ -320,9 +329,14 @@
         const effectiveTarget = u.dailyCaloriesTarget + Math.round(burned);
 
         $('sumCaloriesValue').textContent = Math.round(tot.cal);
-        $('sumCaloriesTarget').textContent = burned > 0
-            ? `/ ${effectiveTarget} ккал (+${Math.round(burned)})`
-            : `/ ${u.dailyCaloriesTarget} ккал`;
+        $('sumCaloriesTarget').textContent = `/ ${effectiveTarget} ккал`;
+        const burnedEl = $('sumCaloriesBurned');
+        if (burned > 0) {
+            burnedEl.textContent = `+${Math.round(burned)} спорт`;
+            burnedEl.classList.remove('hidden');
+        } else {
+            burnedEl.classList.add('hidden');
+        }
         const circ = 314;
         const calRatio = Math.min(1, tot.cal / Math.max(1, effectiveTarget));
         $('calorieRingArc').style.strokeDashoffset = String(circ * (1 - calRatio));
@@ -344,55 +358,148 @@
             const entries = state.diary.filter((e) => e.mealType === meal.type);
             const mealKcal = Math.round(entries.reduce((s, e) => s + e.calories, 0));
             const mealTarget = Math.round((u.dailyCaloriesTarget * meal.pct) / 100);
-            const isOpen = !!state.expandedMeals[meal.type];
-            const itemsHtml = entries.length > 0
-                ? entries.map((e) => `
-                    <div class="item-row">
-                        <div>
-                            <div><strong>${escapeHtml(e.itemName)}</strong></div>
-                            <div class="item-row__meta">${e.itemType === 'QUICK' ? 'Быстрая запись' : `${e.weightGrams} г`} • ${e.calories} ккал (Б ${e.protein} / Ж ${e.fat} / У ${e.carbs}${e.fiber > 0 ? ` / Кл ${e.fiber}` : ''})</div>
-                        </div>
-                        <div class="item-row__actions">
-                            ${e.itemType !== 'QUICK' ? `<button type="button" class="btn btn--outline btn--sm" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изм.</button>` : ''}
-                            <button type="button" class="btn btn--danger btn--sm" data-del-diary="${e.id}">×</button>
-                        </div>
-                    </div>
-                `).join('')
-                : `<div class="muted small">Пока пусто — нажмите «+», чтобы добавить блюдо или продукт</div>`;
-
+            const lastTime = entries.length > 0 ? entries[entries.length - 1].timeHhMm : null;
+            const cardAttr = entries.length > 0
+                ? `data-open-meal-detail="${meal.type}"`
+                : `data-open-meal="${meal.type}"`;
             return `
-                <div class="meal-card">
-                    <div class="meal-card__head" data-toggle-meal="${meal.type}">
-                        <div>
-                            <div class="meal-card__title">${meal.title} <span class="meal-card__chev">${isOpen ? '▾' : '▸'}</span></div>
-                            <div class="meal-card__sub">${mealKcal} / ${mealTarget} ккал • поз.: ${entries.length}</div>
-                        </div>
-                        <div class="meal-card__btns">
-                            <button type="button" class="meal-card__copy" data-copy-meal="${meal.type}" title="Скопировать ${meal.title}">Копир.</button>
-                            <button type="button" class="meal-card__plus" data-open-meal="${meal.type}" title="Добавить в ${meal.title}">+</button>
-                        </div>
+                <div class="meal-card" ${cardAttr}>
+                    <div class="meal-card__head">
+                        <span class="meal-card__title">${meal.title}</span>
+                        ${entries.length > 0
+                            ? `<span class="meal-card__time" title="Позиций: ${entries.length}">${escapeHtml(lastTime || `${entries.length} поз.`)}</span>`
+                            : `<button type="button" class="meal-card__plus" data-open-meal="${meal.type}" title="Добавить в ${meal.title}">+</button>`}
                     </div>
-                    <div class="stack-xs ${isOpen ? '' : 'hidden'}">
-                        ${itemsHtml}
+                    <div class="meal-card__bottom">
+                        <span class="meal-card__kcal">${mealKcal}</span>
+                        <span class="meal-card__sub">из ${mealTarget} ккал</span>
                     </div>
                 </div>
             `;
         }).join('');
+        if (!$('mealDetailModal').classList.contains('hidden') && state.activeMealDetail) {
+            renderMealDetailModal();
+        }
         applyDiaryVisibility();
+    }
+
+    function openMealDetail(mealType) {
+        state.activeMealDetail = mealType;
+        $('mealDetailMenu').classList.add('hidden');
+        $('mealDetailModal').classList.remove('hidden');
+        renderMealDetailModal();
+    }
+
+    function renderMealDetailModal() {
+        const mealType = state.activeMealDetail || 'BREAKFAST';
+        const mealObj = MEALS.find((m) => m.type === mealType) || MEALS[0];
+        const entries = state.diary.filter((e) => e.mealType === mealType);
+        const curDate = $('diaryDateInput').value || todayIso();
+        const u = state.user;
+        const mealTarget = Math.round(((u?.dailyCaloriesTarget || 2000) * mealObj.pct) / 100);
+        const tot = entries.reduce((acc, e) => ({
+            cal: acc.cal + e.calories,
+            p: acc.p + e.protein,
+            f: acc.f + e.fat,
+            c: acc.c + e.carbs,
+            fiber: acc.fiber + (e.fiber || 0),
+            w: acc.w + (e.itemType === 'QUICK' ? 0 : (e.weightGrams || 0))
+        }), { cal: 0, p: 0, f: 0, c: 0, fiber: 0, w: 0 });
+        const pct = Math.min(100, (tot.cal / Math.max(1, mealTarget)) * 100);
+
+        $('mealDetailTitle').textContent = mealObj.title;
+        $('mealDetailDate').textContent = formatPrettyDiaryDate(curDate);
+
+        const timePill = $('mealDetailTimePill');
+        if (entries.length > 0 && entries[entries.length - 1].timeHhMm) {
+            timePill.textContent = entries[entries.length - 1].timeHhMm;
+            timePill.classList.remove('hidden');
+        } else {
+            timePill.classList.add('hidden');
+        }
+
+        $('mealDetailSummaryBox').innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+                <strong style="font-size:1.3rem;">${Math.round(tot.cal)} ккал</strong>
+                <span class="small muted">из ${mealTarget} ккал</span>
+            </div>
+            <div class="progress"><div class="progress__fill progress--p" style="width:${pct}%"></div></div>
+            <div class="builder-kbju-macros" style="margin-top:4px;">
+                <div class="metric-tile"><div class="metric-tile__label">Белки</div><div class="metric-tile__value">${tot.p.toFixed(1)} г</div></div>
+                <div class="metric-tile"><div class="metric-tile__label">Жиры</div><div class="metric-tile__value">${tot.f.toFixed(1)} г</div></div>
+                <div class="metric-tile"><div class="metric-tile__label">Углеводы</div><div class="metric-tile__value">${tot.c.toFixed(1)} г</div></div>
+            </div>
+            <div class="small muted">Общий вес: ${Math.round(tot.w)} г${tot.fiber > 0 ? ` • Клетчатка: ${tot.fiber.toFixed(1)} г` : ''}</div>
+        `;
+
+        const listEl = $('mealDetailEntriesList');
+        if (entries.length === 0) {
+            listEl.innerHTML = '';
+            return;
+        }
+        listEl.innerHTML = entries.map((e) => `
+            <div class="item-row">
+                <div style="min-width:0;flex:1;">
+                    <div><strong>${escapeHtml(e.itemName)}</strong></div>
+                    <div class="item-row__meta">${Math.round(e.calories)} ккал • ${e.itemType === 'QUICK' ? 'Быстрая запись' : `${Math.round(e.weightGrams)} г`} • Б ${e.protein} / Ж ${e.fat} / У ${e.carbs}</div>
+                </div>
+                <div class="kebab-menu-wrap">
+                    <button type="button" class="btn btn--icon" data-entry-kebab="${e.id}" aria-label="Действия с записью">⋮</button>
+                    <div class="kebab-menu hidden" id="entryMenu_${e.id}">
+                        <button type="button" class="kebab-item" data-entry-copy="${e.id}">Скопировать</button>
+                        <button type="button" class="kebab-item" data-entry-move="${e.id}">Перенести</button>
+                        ${e.itemType !== 'QUICK' ? `<button type="button" class="kebab-item" data-edit-diary="${e.id}" data-weight="${e.weightGrams}">Изменить массу</button>` : ''}
+                        <button type="button" class="kebab-item kebab-item--danger" data-del-diary="${e.id}">Удалить из списка</button>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function openScoreDetailModal() {
+        const ins = state.insights;
+        const body = $('scoreDetailBody');
+        if (!ins) {
+            body.innerHTML = '<div class="muted small">Добавьте записи в дневник за дату, чтобы увидеть расчёт индекса дня.</div>';
+        } else {
+            const rows = [
+                { label: 'Попадание в норму калорий (±10%)', val: ins.calorieScore, max: 40, cls: 'progress--p' },
+                { label: 'Баланс БЖУ (по ±15% на каждый макрос)', val: ins.macroScore, max: 30, cls: 'progress--f' },
+                { label: 'Водный баланс', val: ins.waterScore, max: 15, cls: 'progress--w' },
+                { label: 'Клетчатка (цель 30 г/день)', val: ins.fiberScore, max: 15, cls: 'progress--fiber' }
+            ];
+            body.innerHTML = `
+                <div class="pill-box">
+                    <div style="font-size:1.4rem;font-weight:800;color:var(--primary);">${ins.score} / 100 — ${escapeHtml(ins.scoreLabel || '')}</div>
+                    <div class="small muted" style="margin-top:4px;">Оценка показывает, насколько близко текущий рацион, вода и клетчатка за выбранный день подошли к вашим суточным нормам.</div>
+                </div>
+                ${rows.map((r) => `
+                    <div class="score-breakdown-row">
+                        <div class="score-breakdown-row__head">
+                            <span>${r.label}</span>
+                            <span>${r.val} / ${r.max}</span>
+                        </div>
+                        <div class="progress"><div class="progress__fill ${r.cls}" style="width:${Math.min(100, (r.val / r.max) * 100)}%"></div></div>
+                    </div>
+                `).join('')}
+                <div class="small muted">Шкала: 85–100 Отлично • 65–84 Хорошо • 40–64 Удовлетворительно • 0–39 Нужно скорректировать.</div>
+            `;
+        }
+        $('scoreDetailModal').classList.remove('hidden');
     }
 
     function renderInsights() {
         const ins = state.insights;
         if (!ins) {
             $('diaryStreakBadge').textContent = '🔥 Серия: 0 дн.';
-            $('diaryScoreBadge').textContent = 'Индекс дня: —';
+            $('diaryScoreBadge').textContent = 'Индекс дня: — ⓘ';
             $('diaryActivitySummaryText').textContent = 'Активность: 0 ккал';
             $('diaryForecastText').textContent = 'Прогноз цели: недостаточно данных';
             return;
         }
         $('diaryStreakBadge').textContent = `🔥 Серия: ${ins.streakDays} дн.`;
-        $('diaryScoreBadge').textContent = ins.score > 0 ? `Индекс дня: ${ins.score} / 100 (${ins.scoreLabel})` : 'Индекс дня: 0 / 100';
-        $('diaryScoreBadge').title = `Калории: ${ins.calorieScore}/40 • БЖУ: ${ins.macroScore}/30 • Вода: ${ins.waterScore}/15 • Клетчатка: ${ins.fiberScore}/15`;
+        $('diaryScoreBadge').textContent = ins.score > 0 ? `Индекс дня: ${ins.score} / 100 (${ins.scoreLabel}) ⓘ` : 'Индекс дня: 0 / 100 ⓘ';
+        $('diaryScoreBadge').title = `Калории: ${ins.calorieScore}/40 • БЖУ: ${ins.macroScore}/30 • Вода: ${ins.waterScore}/15 • Клетчатка: ${ins.fiberScore}/15 (нажмите для подробностей)`;
         const burned = Math.round(ins.burnedCalories || 0);
         const remaining = Math.round((state.user.dailyCaloriesTarget + burned) - (ins.consumedCalories || 0));
         $('diaryActivitySummaryText').textContent = `Активность: ${burned > 0 ? `−${burned}` : '0'} ккал • ${remaining >= 0 ? `Остаток: ${remaining} ккал` : `Перебор: ${-remaining} ккал`}`;
@@ -1014,7 +1121,7 @@
     function renderBuilderRows() {
         const wrap = $('builderIngredientsWrap');
         if (state.builderRows.length === 0) {
-            wrap.innerHTML = '<div class="muted small">Давайте добавим продукты в ваше блюдо</div>';
+            wrap.innerHTML = '';
             updateBuilderPreview();
             return;
         }
@@ -1401,73 +1508,196 @@
             refreshDayLogs().catch((e) => showToast(e.message, true));
         });
 
-        const runCopyDiary = async (sourceDateIso, targetDateIso, mealType) => {
-            try {
-                const copied = await apiFetch('/api/diary/copy', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        sourceDateIso,
-                        targetDateIso,
-                        mealType: mealType || null
-                    })
-                });
-                $('copyDiaryModal').classList.add('hidden');
-                if (targetDateIso !== ($('diaryDateInput').value || todayIso())) {
-                    $('diaryDateInput').value = targetDateIso;
-                }
-                await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
-                showToast(`Скопировано позиций: ${Array.isArray(copied) ? copied.length : 1}`);
-            } catch (err) {
-                showToast(err.message, true);
+        const MONTHS_UPPER = ['ЯНВАРЬ', 'ФЕВРАЛЬ', 'МАРТ', 'АПРЕЛЬ', 'МАЙ', 'ИЮНЬ', 'ИЮЛЬ', 'АВГУСТ', 'СЕНТЯБРЬ', 'ОКТЯБРЬ', 'НОЯБРЬ', 'ДЕКАБРЬ'];
+
+        const renderCopyCalendar = () => {
+            const cm = state.copyModal;
+            $('copyCalMonthLabel').textContent = `${MONTHS_UPPER[cm.month]}, ${cm.year}`;
+            const firstDay = new Date(cm.year, cm.month, 1);
+            const daysInMonth = new Date(cm.year, cm.month + 1, 0).getDate();
+            const startDow = (firstDay.getDay() + 6) % 7; // Mon=0 .. Sun=6
+            const curToday = todayIso();
+            let cellsHtml = '';
+            for (let i = 0; i < startDow; i++) {
+                cellsHtml += '<span></span>';
             }
+            for (let day = 1; day <= daysInMonth; day++) {
+                const iso = `${cm.year}-${String(cm.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const selCls = cm.selectedDates.has(iso) ? 'is-selected' : '';
+                const todayCls = iso === curToday ? 'is-today' : '';
+                cellsHtml += `<button type="button" class="copy-cal-day ${todayCls} ${selCls}" data-cal-iso="${iso}">${day}</button>`;
+            }
+            $('copyCalDaysGrid').innerHTML = cellsHtml;
+            const count = cm.selectedDates.size;
+            const btnLabel = cm.mode === 'MOVE' ? 'Перенести' : 'Скопировать';
+            $('confirmCopyToDateBtn').textContent = count > 1 ? `${btnLabel} (${count} дн.)` : btnLabel;
+            $('confirmCopyToDateBtn').disabled = count === 0;
         };
 
-        const openCopyModal = (mealType) => {
-            state.copyModalMealType = mealType || null;
+        const openCopyModal = ({ mode = 'COPY', sourceMeal = 'BREAKFAST', entryId = null, itemName = '' }) => {
             const cur = $('diaryDateInput').value || todayIso();
-            const mealLabel = mealType
-                ? (MEALS.find((m) => m.type === mealType)?.title || mealType)
-                : 'весь рацион за день';
-            $('copyDiaryTitle').textContent = mealType ? `Копировать: ${mealLabel}` : 'Копировать рацион дня';
-            $('copyDiaryDesc').textContent = `Будет скопирован ${mealLabel} относительно выбранной даты (${formatPrettyDiaryDate(cur)}).`;
-            $('copyTargetDateInput').value = shiftIsoDate(cur, 1);
+            const [cy, cm, cd] = cur.split('-').map(Number);
+            state.copyModal = {
+                mode,
+                sourceMeal,
+                entryId,
+                itemName,
+                sourceDateIso: cur,
+                year: cy || new Date().getFullYear(),
+                month: (cm || 1) - 1,
+                selectedDates: new Set([mode === 'MOVE' ? cur : shiftIsoDate(cur, 1)])
+            };
+            $('copyTargetMealSelect').value = sourceMeal;
+            $('copyDiaryTitle').textContent = mode === 'MOVE'
+                ? 'Перенести запись'
+                : (entryId ? `Скопировать: ${itemName}` : 'Скопировать приём пищи');
+            $('copyCalHint').textContent = mode === 'MOVE' ? 'Выберите дату и приём пищи' : 'Можно выбрать несколько дат';
+            renderCopyCalendar();
             $('copyDiaryModal').classList.remove('hidden');
         };
 
-        $('copyDayFromYesterdayBtn').addEventListener('click', () => {
-            const cur = $('diaryDateInput').value || todayIso();
-            runCopyDiary(shiftIsoDate(cur, -1), cur, null);
+        $('diaryScoreBadge').addEventListener('click', openScoreDetailModal);
+        $('closeScoreDetailBtn').addEventListener('click', () => $('scoreDetailModal').classList.add('hidden'));
+        $('scoreDetailModal').addEventListener('click', (e) => {
+            if (e.target === $('scoreDetailModal')) $('scoreDetailModal').classList.add('hidden');
         });
-        $('copyDayToDateBtn').addEventListener('click', () => openCopyModal(null));
+
         $('closeCopyDiaryBtn').addEventListener('click', () => $('copyDiaryModal').classList.add('hidden'));
         $('copyDiaryModal').addEventListener('click', (e) => {
             if (e.target === $('copyDiaryModal')) $('copyDiaryModal').classList.add('hidden');
         });
-        $('copyFromYesterdayActionBtn').addEventListener('click', () => {
-            const cur = $('diaryDateInput').value || todayIso();
-            runCopyDiary(shiftIsoDate(cur, -1), cur, state.copyModalMealType);
+        $('copyCalPrevBtn').addEventListener('click', () => {
+            const cm = state.copyModal;
+            cm.month -= 1;
+            if (cm.month < 0) { cm.month = 11; cm.year -= 1; }
+            renderCopyCalendar();
         });
-        $('confirmCopyToDateBtn').addEventListener('click', () => {
-            const cur = $('diaryDateInput').value || todayIso();
-            const target = $('copyTargetDateInput').value;
-            if (!target) {
-                showToast('Укажите целевую дату', true);
+        $('copyCalNextBtn').addEventListener('click', () => {
+            const cm = state.copyModal;
+            cm.month += 1;
+            if (cm.month > 11) { cm.month = 0; cm.year += 1; }
+            renderCopyCalendar();
+        });
+        $('copyCalDaysGrid').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-cal-iso]');
+            if (!btn) return;
+            const iso = btn.getAttribute('data-cal-iso');
+            const cm = state.copyModal;
+            if (cm.mode === 'MOVE') {
+                cm.selectedDates = new Set([iso]);
+            } else if (cm.selectedDates.has(iso)) {
+                cm.selectedDates.delete(iso);
+            } else {
+                cm.selectedDates.add(iso);
+            }
+            renderCopyCalendar();
+        });
+        $('confirmCopyToDateBtn').addEventListener('click', async () => {
+            const cm = state.copyModal;
+            const dates = [...cm.selectedDates];
+            const targetMealType = $('copyTargetMealSelect').value;
+            if (dates.length === 0) {
+                showToast('Выберите хотя бы одну дату в календаре', true);
                 return;
             }
-            runCopyDiary(cur, target, state.copyModalMealType);
+            try {
+                const res = await apiFetch('/api/diary/copy', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        sourceDateIso: cm.sourceDateIso,
+                        targetDateIso: dates[0],
+                        mealType: cm.sourceMeal,
+                        targetMealType,
+                        targetDateIsos: dates,
+                        entryId: cm.entryId,
+                        deleteSource: cm.mode === 'MOVE'
+                    })
+                });
+                $('copyDiaryModal').classList.add('hidden');
+                if (cm.mode === 'MOVE' && dates.length === 1) {
+                    $('diaryDateInput').value = dates[0];
+                }
+                await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
+                const count = Array.isArray(res) ? res.length : 1;
+                showToast(cm.mode === 'MOVE' ? 'Запись перенесена' : `Скопировано позиций: ${count}`);
+            } catch (err) {
+                showToast(err.message, true);
+            }
         });
 
-        $('mealCardsGrid').addEventListener('click', async (e) => {
-            const copyBtn = e.target.closest('[data-copy-meal]');
-            if (copyBtn) {
-                e.stopPropagation();
-                openCopyModal(copyBtn.getAttribute('data-copy-meal'));
-                return;
-            }
+        $('mealCardsGrid').addEventListener('click', (e) => {
             const plusBtn = e.target.closest('[data-open-meal]');
             if (plusBtn) {
                 e.stopPropagation();
                 openMealPicker(plusBtn.getAttribute('data-open-meal'));
+                return;
+            }
+            const detailCard = e.target.closest('[data-open-meal-detail]');
+            if (detailCard) {
+                openMealDetail(detailCard.getAttribute('data-open-meal-detail'));
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.kebab-menu-wrap')) {
+                document.querySelectorAll('.kebab-menu').forEach((m) => m.classList.add('hidden'));
+            }
+        });
+
+        $('closeMealDetailBtn').addEventListener('click', () => {
+            $('mealDetailModal').classList.add('hidden');
+            state.activeMealDetail = null;
+        });
+        $('mealDetailModal').addEventListener('click', (e) => {
+            if (e.target === $('mealDetailModal')) {
+                $('mealDetailModal').classList.add('hidden');
+                state.activeMealDetail = null;
+            }
+        });
+        $('mealDetailMoreBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            $('mealDetailMenu').classList.toggle('hidden');
+        });
+        $('mealDetailCopyBtn').addEventListener('click', () => {
+            $('mealDetailMenu').classList.add('hidden');
+            openCopyModal({ mode: 'COPY', sourceMeal: state.activeMealDetail || 'BREAKFAST' });
+        });
+        $('mealDetailAddMenuBtn').addEventListener('click', () => {
+            $('mealDetailMenu').classList.add('hidden');
+            openMealPicker(state.activeMealDetail || 'BREAKFAST');
+        });
+        $('mealDetailFooterAddBtn').addEventListener('click', () => {
+            openMealPicker(state.activeMealDetail || 'BREAKFAST');
+        });
+
+        $('mealDetailEntriesList').addEventListener('click', async (e) => {
+            const kebabBtn = e.target.closest('[data-entry-kebab]');
+            if (kebabBtn) {
+                e.stopPropagation();
+                const id = kebabBtn.getAttribute('data-entry-kebab');
+                document.querySelectorAll('#mealDetailEntriesList .kebab-menu').forEach((m) => {
+                    if (m.id !== `entryMenu_${id}`) m.classList.add('hidden');
+                });
+                const menu = $(`entryMenu_${id}`);
+                if (menu) menu.classList.toggle('hidden');
+                return;
+            }
+            const copyEntryBtn = e.target.closest('[data-entry-copy]');
+            if (copyEntryBtn) {
+                const entry = state.diary.find((x) => String(x.id) === copyEntryBtn.getAttribute('data-entry-copy'));
+                document.querySelectorAll('.kebab-menu').forEach((m) => m.classList.add('hidden'));
+                if (entry) {
+                    openCopyModal({ mode: 'COPY', sourceMeal: entry.mealType, entryId: entry.id, itemName: entry.itemName });
+                }
+                return;
+            }
+            const moveEntryBtn = e.target.closest('[data-entry-move]');
+            if (moveEntryBtn) {
+                const entry = state.diary.find((x) => String(x.id) === moveEntryBtn.getAttribute('data-entry-move'));
+                document.querySelectorAll('.kebab-menu').forEach((m) => m.classList.add('hidden'));
+                if (entry) {
+                    openCopyModal({ mode: 'MOVE', sourceMeal: entry.mealType, entryId: entry.id, itemName: entry.itemName });
+                }
                 return;
             }
             const delBtn = e.target.closest('[data-del-diary]');
@@ -1481,6 +1711,7 @@
             }
             const editBtn = e.target.closest('[data-edit-diary]');
             if (editBtn) {
+                document.querySelectorAll('.kebab-menu').forEach((m) => m.classList.add('hidden'));
                 const raw = prompt('Новая масса порции (1–5000 г):', editBtn.getAttribute('data-weight'));
                 if (!raw) return;
                 const w = Number(raw.replace(',', '.'));
@@ -1496,13 +1727,6 @@
                     await refreshDayLogs();
                     showToast('Масса порции обновлена');
                 } catch (err) { showToast(err.message, true); }
-                return;
-            }
-            const headEl = e.target.closest('[data-toggle-meal]');
-            if (headEl) {
-                const mealType = headEl.getAttribute('data-toggle-meal');
-                state.expandedMeals[mealType] = !state.expandedMeals[mealType];
-                renderDiarySummaryAndMeals();
             }
         });
 
@@ -1554,7 +1778,6 @@
                         weightGrams
                     })
                 });
-                state.expandedMeals[state.picker.mealType] = true;
                 $('foodPickerModal').classList.add('hidden');
                 await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
                 showToast(`Добавлено в приём пищи: ${sel.name}`);
@@ -1595,7 +1818,6 @@
                 $('quickFatInput').value = '';
                 $('quickCarbInput').value = '';
                 $('quickFiberInput').value = '';
-                state.expandedMeals[state.picker.mealType] = true;
                 $('foodPickerModal').classList.add('hidden');
                 await Promise.all([refreshDayLogs(), refreshRecentHistory()]);
                 showToast(`Добавлено: ${name} (${Math.round(cal)} ккал)`);

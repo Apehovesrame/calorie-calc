@@ -98,19 +98,35 @@ public final class DiaryAndTrackingDtos {
         Double fiber
     ) {}
 
-    @Schema(description = "Запрос копирования рациона или приёма пищи на другую дату")
+    @Schema(description = "Запрос копирования рациона, приёма пищи или отдельной записи на выбранные даты и приём пищи")
     public record CopyDiaryRequest(
         @Schema(description = "Исходная дата (yyyy-MM-dd)", example = "2026-11-29")
         @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
         String sourceDateIso,
 
         @Schema(description = "Целевая дата (yyyy-MM-dd)", example = "2026-11-30")
-        @NotBlank @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
+        @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$")
         String targetDateIso,
 
-        @Schema(description = "Фильтр приёма пищи (BREAKFAST/LUNCH/DINNER/SNACK или null для копирования всего дня)")
-        String mealType
-    ) {}
+        @Schema(description = "Фильтр исходного приёма пищи (BREAKFAST/LUNCH/DINNER/SNACK или null для копирования всего дня)")
+        String mealType,
+
+        @Schema(description = "Целевой приём пищи (опционально; если null — сохраняется исходный)")
+        String targetMealType,
+
+        @Schema(description = "Список целевых дат (yyyy-MM-dd) для копирования сразу на несколько дней")
+        List<@Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$") String> targetDateIsos,
+
+        @Schema(description = "ID отдельной записи дневника (для копирования или переноса конкретной позиции)")
+        Long entryId,
+
+        @Schema(description = "Удалить исходную запись после копирования (режим «Перенести»)")
+        Boolean deleteSource
+    ) {
+        public CopyDiaryRequest(String sourceDateIso, String targetDateIso, String mealType) {
+            this(sourceDateIso, targetDateIso, mealType, null, null, null, null);
+        }
+    }
 
     @Schema(description = "Запрос изменения массы существующей записи дневника")
     public record UpdateDiaryWeightRequest(

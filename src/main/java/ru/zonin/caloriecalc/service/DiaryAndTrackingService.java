@@ -221,21 +221,49 @@ public class DiaryAndTrackingService {
         DiaryAndTrackingDtos.CopyDiaryRequest req
     ) {
         validateDate(req.sourceDateIso());
-        validateDate(req.targetDateIso());
         String sourceIso = req.sourceDateIso().trim();
-        String targetIso = req.targetDateIso().trim();
-        if (sourceIso.equals(targetIso)) {
-            throw new BusinessValidationException("Исходная и целевая даты копирования совпадают");
+
+        Set<String> targetSet = new java.util.LinkedHashSet<>();
+        if (req.targetDateIsos() != null) {
+            for (String rawDate : req.targetDateIsos()) {
+                if (rawDate != null && !rawDate.isBlank()) {
+                    validateDate(rawDate.trim());
+                    targetSet.add(rawDate.trim());
+                }
+            }
         }
+        if (req.targetDateIso() != null && !req.targetDateIso().isBlank()) {
+            validateDate(req.targetDateIso().trim());
+            targetSet.add(req.targetDateIso().trim());
+        }
+        if (targetSet.isEmpty()) {
+            throw new BusinessValidationException("Выберите хотя бы одну целевую дату для копирования");
+        }
+
         MealType filterMeal = (req.mealType() != null && !req.mealType().isBlank())
             ? parseEnum(MealType.class, req.mealType(), "приём пищи")
             : null;
+        MealType destMeal = (req.targetMealType() != null && !req.targetMealType().isBlank())
+            ? parseEnum(MealType.class, req.targetMealType(), "целевой приём пищи")
+            : null;
 
-        List<DiaryEntryEntity> source = diaryRepository
-            .findAllByUserIdAndDateIsoOrderByMealTypeAscTimeHhMmAscIdAsc(userId, sourceIso)
-            .stream()
-            .filter(e -> filterMeal == null || e.getMealType() == filterMeal)
-            .toList();
+        List<DiaryEntryEntity> source;
+        DiaryEntryEntity singleSourceEntry = null;
+        if (req.entryId() != null) {
+            DiaryEntryEntity found = diaryRepository.findById(req.entryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Запись дневника с ID " + req.entryId() + " не найдена"));
+            if (!found.getUser().getId().equals(userId)) {
+                throw new ForbiddenOperationException("Нельзя копировать чужие записи дневника");
+            }
+            singleSourceEntry = found;
+            source = List.of(found);
+        } else {
+            source = diaryRepository
+                .findAllByUserIdAndDateIsoOrderByMealTypeAscTimeHhMmAscIdAsc(userId, sourceIso)
+                .stream()
+                .filter(e -> filterMeal == null || e.getMealType() == filterMeal)
+                .toList();
+        }
 
         if (source.isEmpty()) {
             throw new BusinessValidationException("За дату " + sourceIso + " нет позиций для копирования");
@@ -243,25 +271,41 @@ public class DiaryAndTrackingService {
 
         UserEntity user = authAndProfileService.findUser(userId);
         List<DiaryEntryEntity> copies = new ArrayList<>();
-        for (DiaryEntryEntity src : source) {
-            DiaryEntryEntity clone = new DiaryEntryEntity();
-            clone.setUser(user);
-            clone.setDateIso(targetIso);
-            clone.setTimeHhMm(src.getTimeHhMm());
-            clone.setMealType(src.getMealType());
-            clone.setItemType(src.getItemType());
-            clone.setProductId(src.getProductId());
-            clone.setRecipeId(src.getRecipeId());
-            clone.setItemName(src.getItemName());
-            clone.setWeightGrams(src.getWeightGrams());
-            clone.setCalories(src.getCalories());
-            clone.setProtein(src.getProtein());
-            clone.setFat(src.getFat());
-            clone.setCarbs(src.getCarbs());
-            clone.setFiber(src.getFiber());
-            copies.add(clone);
+        for (String targetIso : targetSet) {
+            for (DiaryEntryEntity src : source) {
+                MealType effectiveDestMeal = destMeal != null ? destMeal : src.getMealType();
+                if (targetIso.equals(src.getDateIso()) && effectiveDestMeal == src.getMealType()) {
+                    if (targetSet.size() == 1 && (source.size() == 1 || destMeal == null)) {
+                        throw new BusinessValidationException("Исходная и целевая даты копирования совпадают");
+                    }
+                    continue;
+                }
+                DiaryEntryEntity clone = new DiaryEntryEntity();
+                clone.setUser(user);
+                clone.setDateIso(targetIso);
+                clone.setTimeHhMm(src.getTimeHhMm());
+                clone.setMealType(effectiveDestMeal);
+                clone.setItemType(src.getItemType());
+                clone.setProductId(src.getProductId());
+                clone.setRecipeId(src.getRecipeId());
+                clone.setItemName(src.getItemName());
+                clone.setWeightGrams(src.getWeightGrams());
+                clone.setCalories(src.getCalories());
+                clone.setProtein(src.getProtein());
+                clone.setFat(src.getFat());
+                clone.setCarbs(src.getCarbs());
+                clone.setFiber(src.getFiber());
+                copies.add(clone);
+            }
         }
-        return diaryRepository.saveAll(copies).stream().map(this::toDiaryDto).toList();
+        if (copies.isEmpty()) {
+            throw new BusinessValidationException("Выберите другую дату или другой приём пищи");
+        }
+        List<DiaryEntryEntity> saved = diaryRepository.saveAll(copies);
+        if (Boolean.TRUE.equals(req.deleteSource()) && singleSourceEntry != null) {
+            diaryRepository.delete(singleSourceEntry);
+        }
+        return saved.stream().map(this::toDiaryDto).toList();
     }
 
     @Transactional

@@ -421,7 +421,7 @@ class CalorieApiIntegrationTest {
             .andReturn();
         Long quickId = objectMapper.readTree(quickRes.getResponse().getContentAsString()).get("id").asLong();
 
-        // 2. Копирование приёма пищи со вчера (BREAKFAST) на завтра
+        // 2. Копирование приёма пищи со вчера (BREAKFAST) на завтра + перенос/копирование конкретной записи на другой приём и несколько дат
         MvcResult copyRes = mockMvc.perform(post("/api/diary/copy")
                 .header("Authorization", "Bearer " + userToken)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -435,6 +435,24 @@ class CalorieApiIntegrationTest {
         JsonNode copiedArr = objectMapper.readTree(copyRes.getResponse().getContentAsString());
         assertTrue(copiedArr.size() >= 1);
         for (JsonNode n : copiedArr) {
+            mockMvc.perform(delete("/api/diary/{id}", n.get("id").asLong())
+                    .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isNoContent());
+        }
+
+        String dayAfterTomorrow = LocalDate.now().plusDays(2).toString();
+        MvcResult multiCopyRes = mockMvc.perform(post("/api/diary/copy")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"sourceDateIso":"%s","targetDateIsos":["%s","%s"],"targetMealType":"SNACK","entryId":%d}
+                    """.formatted(today, tomorrow, dayAfterTomorrow, quickId)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        JsonNode multiArr = objectMapper.readTree(multiCopyRes.getResponse().getContentAsString());
+        assertEquals(2, multiArr.size());
+        for (JsonNode n : multiArr) {
+            assertEquals("SNACK", n.get("mealType").asText());
             mockMvc.perform(delete("/api/diary/{id}", n.get("id").asLong())
                     .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isNoContent());
